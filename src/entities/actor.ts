@@ -1,0 +1,102 @@
+import * as Phaser from 'phaser';
+import type { Grid } from '../logic/grid';
+import type { SoundName } from '../sound';
+
+export type Side = 'player' | 'foe';
+
+export interface Shot {
+  texture: 'arrow' | 'spit';
+  angle: number;
+  speed: number;
+  damage: number;
+  knockback: number;
+}
+
+export interface Swing {
+  aim: number;
+  reach: number;
+  arc: number;
+  damage: number;
+  knockback: number;
+}
+
+/** What actors need from the scene they fight in. */
+export interface Arena {
+  /** Game time in ms. It stops during pauses and hit-stop. */
+  readonly now: number;
+  readonly grid: Grid;
+  readonly hero: Actor;
+  /** Steps from each tile to the hero. */
+  readonly pathToHero: Int16Array;
+  canSee(from: Actor, to: Actor): boolean;
+  /** Hits every enemy of the attacker in the swing that is not in `struck` yet. */
+  swing(attacker: Actor, swing: Swing, struck: Set<Actor>): void;
+  shoot(attacker: Actor, shot: Shot): void;
+  sfx(name: SoundName): void;
+  shake(strength: number): void;
+}
+
+/** Anything that can move, be hit and die. */
+export abstract class Actor extends Phaser.Physics.Arcade.Sprite {
+  declare body: Phaser.Physics.Arcade.Body;
+  hp: number;
+  safeUntil = 0;
+  private knockX = 0;
+  private knockY = 0;
+  private flashUntil = 0;
+  private readonly shadow: Phaser.GameObjects.Image;
+
+  constructor(
+    protected readonly arena: Arena & Phaser.Scene,
+    x: number,
+    y: number,
+    texture: string,
+    readonly side: Side,
+    readonly displayName: string,
+    readonly maxHp: number,
+    readonly radius: number,
+  ) {
+    super(arena, x, y, texture);
+    this.hp = maxHp;
+    arena.add.existing(this);
+    arena.physics.add.existing(this);
+    this.body.setCircle(radius, this.width / 2 - radius, this.height / 2 - radius);
+    this.shadow = arena.add.image(x, y, 'shadow').setDepth(-5);
+  }
+
+  get alive(): boolean {
+    return this.hp > 0;
+  }
+
+  /** Sets this frame's speed; knockback is added on top and fades out. */
+  protected drive(vx: number, vy: number, deltaMs: number): void {
+    this.setVelocity(vx + this.knockX, vy + this.knockY);
+    const fade = Math.exp(-deltaMs / 70);
+    this.knockX *= fade;
+    this.knockY *= fade;
+    this.setDepth(this.y);
+    this.shadow.setPosition(this.x, this.y + this.height / 2 - 1);
+    if (this.flashUntil && this.arena.now >= this.flashUntil) {
+      this.flashUntil = 0;
+      this.clearTint().setTintMode(Phaser.TintModes.MULTIPLY);
+    }
+  }
+
+  push(angle: number, speed: number): void {
+    this.knockX += Math.cos(angle) * speed;
+    this.knockY += Math.sin(angle) * speed;
+  }
+
+  flash(colour: number, ms: number): void {
+    this.flashUntil = this.arena.now + ms;
+    this.setTint(colour).setTintMode(Phaser.TintModes.FILL);
+  }
+
+  /** Called after damage that did not kill. */
+  abstract onHurt(): void;
+
+  override destroy(fromScene?: boolean): void {
+    this.shadow?.destroy();
+    super.destroy(fromScene);
+  }
+}

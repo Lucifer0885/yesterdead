@@ -1,0 +1,48 @@
+/** Small synthesised sound effects, so there are no audio files to load. */
+let audio: AudioContext | null = null;
+let muted = false;
+
+type Shape = [wave: OscillatorType, from: number, to: number, seconds: number, volume: number];
+
+const SOUNDS = {
+  swing: ['triangle', 420, 140, 0.09, 0.12],
+  hit: ['square', 220, 70, 0.1, 0.12],
+  kill: ['sawtooth', 260, 40, 0.24, 0.13],
+  hurt: ['sawtooth', 160, 50, 0.3, 0.2],
+  roll: ['sine', 180, 420, 0.13, 0.1],
+  shoot: ['triangle', 700, 260, 0.1, 0.12],
+  warn: ['square', 520, 620, 0.07, 0.04],
+  crash: ['sawtooth', 90, 30, 0.35, 0.22],
+  pickup: ['sine', 440, 880, 0.16, 0.14],
+  stairs: ['sine', 330, 90, 0.5, 0.18],
+} satisfies Record<string, Shape>;
+
+export type SoundName = keyof typeof SOUNDS;
+
+/** Browsers only allow audio after a click or key press. */
+export function unlockSound(): void {
+  audio ??= new AudioContext();
+  if (audio.state === 'suspended') void audio.resume();
+}
+
+export function toggleMute(): boolean {
+  muted = !muted;
+  return muted;
+}
+
+export function play(name: SoundName): void {
+  if (!audio || muted) return;
+  const [wave, from, to, seconds, volume] = SOUNDS[name];
+  const start = audio.currentTime;
+  const pitch = 0.94 + Math.random() * 0.12;
+  const oscillator = audio.createOscillator();
+  const gain = audio.createGain();
+  oscillator.type = wave;
+  oscillator.frequency.setValueAtTime(from * pitch, start);
+  oscillator.frequency.exponentialRampToValueAtTime(to * pitch, start + seconds);
+  gain.gain.setValueAtTime(volume, start);
+  gain.gain.exponentialRampToValueAtTime(0.0001, start + seconds);
+  oscillator.connect(gain).connect(audio.destination);
+  oscillator.start(start);
+  oscillator.stop(start + seconds);
+}

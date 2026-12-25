@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#0e0918" />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8' shape-rendering='crispEdges'><path fill='%23efe3c8' d='M1 1h6v4H6v2H2V5H1z'/><path fill='%231b1420' d='M2 3h1v1H2zM5 3h1v1H5z'/></svg>" />
+    <title>Yesterdead</title>
+  </head>
+  <body>
+    <div id="game"></div>
+    <div id="hurt"></div>
+    <div id="hud">
+      <div class="corner">
+        <div id="hearts" role="img"></div>
+        <div id="weapon"></div>
+        <div id="roll">Roll</div>
+      </div>
+      <div class="corner right">
+        <div id="floor"></div>
+        <div id="kills"></div>
+      </div>
+      <div id="prompt" role="status"></div>
+    </div>
+    <div id="panel" role="dialog" aria-labelledby="panel-title" hidden>
+      <div id="panel-body">
+        <h1 id="panel-title"></h1>
+        <div id="panel-lines"></div>
+        <dl id="controls" hidden>
+          <dt>WASD</dt><dd>Move</dd>
+          <dt>Mouse</dt><dd>Aim, hold left button to attack</dd>
+          <dt>Space</dt><dd>Roll through attacks</dd>
+          <dt>E</dt><dd>Take a weapon, use the stairs</dd>
+          <dt>Esc</dt><dd>Pause</dd>
+          <dt>M</dt><dd>Mute</dd>
+        </dl>
+        <button id="panel-button" type="button"></button>
+      </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -1,5 +1,5 @@
 /** The panel shows one of these at a time. */
-const VIEWS = ['panel-main', 'board', 'journal'] as const;
+const VIEWS = ['panel-main', 'board', 'journal', 'save', 'save-confirm'] as const;
 export type View = (typeof VIEWS)[number];
 
 export function showView(view: View): void {

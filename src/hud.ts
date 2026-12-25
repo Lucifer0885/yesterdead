@@ -1,6 +1,7 @@
 import './board';
 import { refreshJournalButton } from './journal-view';
 import { nickname } from './online';
+import './save-view';
 import { showView } from './views';
 
 /** Text and hearts sit in HTML above the canvas, so they stay sharp at any zoom. */
@@ -141,6 +142,7 @@ export const hud = {
     showView('panel-main');
     element('panel').classList.toggle('story', panel.story === true);
     element('journal-open').hidden = element('board-open').hidden = panel.story === true || (panel.choices !== undefined && !panel.start);
+    element('save-open').hidden = !panel.start;
     element('panel').classList.toggle('start', panel.start === true);
     element('panel').classList.toggle('choosing', panel.choices !== undefined && !panel.start);
     choices = panel.choices ?? [];

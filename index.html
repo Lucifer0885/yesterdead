@@ -68,12 +68,37 @@
           <button id="panel-other" class="quiet" type="button" hidden></button>
           <button id="journal-open" class="quiet" type="button">Notes</button>
           <button id="board-open" class="quiet" type="button">Leaderboard</button>
+          <button id="save-open" class="quiet" type="button" hidden>Story save</button>
         </div>
         </div>
         <div id="journal" hidden>
           <h2>Notes</h2>
           <div id="journal-list"></div>
           <div class="buttons"><button id="journal-back" type="button">Back</button></div>
+        </div>
+        <div id="save" hidden>
+          <h2>Story save</h2>
+          <p id="save-summary"></p>
+          <label for="save-code">Your save code</label>
+          <textarea id="save-code" rows="3" readonly spellcheck="false" aria-describedby="save-hint"></textarea>
+          <p id="save-hint" class="hint">Story is only saved in this browser. Keep this code somewhere safe, or load it in another browser. It holds your story as it is now, so copy a new one after you play. Your name and leaderboard place are not in it.</p>
+          <div class="buttons"><button id="save-copy" type="button">Copy code</button></div>
+          <label for="load-code">Load a code</label>
+          <textarea id="load-code" rows="3" autocomplete="off" spellcheck="false" placeholder="YD1-..."></textarea>
+          <p id="save-note" role="status"></p>
+          <div class="buttons">
+            <button id="save-load" type="button">Load</button>
+            <button id="save-reset" class="quiet" type="button">Start Story over</button>
+            <button id="save-back" class="quiet" type="button">Back</button>
+          </div>
+        </div>
+        <div id="save-confirm" hidden>
+          <h2 id="confirm-title"></h2>
+          <div id="confirm-lines"></div>
+          <div class="buttons">
+            <button id="confirm-no" class="quiet" type="button">Keep my story</button>
+            <button id="confirm-yes" type="button"></button>
+          </div>
         </div>
         <div id="board" hidden>
           <h2>Deepest runs</h2>

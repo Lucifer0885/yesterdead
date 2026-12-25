@@ -18,6 +18,7 @@ import { Rng } from '../logic/rng';
 import { gain, ghostKnows, type Growth, kindOf, listUpgrades, offer, openUpgrades, timesTaken, UPGRADES, type UpgradeId, XP, xpFor } from '../logic/upgrades';
 import { fetchGhosts, newId, sendRun, takeGhosts } from '../online';
 import { play, type SoundName, toggleMute, unlockSound } from '../sound';
+import { whenStoryChanges } from '../save-view';
 import { graveyards, journal, storySave } from '../saves';
 import { chapterFor, ENDING, ENDING_PLACE, type Note, NOTES } from '../story';
 import { createTextures } from '../textures';
@@ -369,6 +370,10 @@ export class DungeonScene extends Phaser.Scene implements Arena {
   private showStart(): void {
     this.choosingMode = true;
     const { growth } = storySave.load();
+    whenStoryChanges(() => {
+      fetchFirstFloors();
+      this.showStart();
+    });
     this.halt({
       start: true,
       title: 'Yesterdead',

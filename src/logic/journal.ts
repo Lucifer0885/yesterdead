@@ -2,10 +2,14 @@ import { type Note, NOTES } from '../story';
 
 const KEY = 'yesterdead.notes.v1';
 
+/** The ids of real notes in saved data, in story order. */
+export const readNotes = (value: unknown): string[] =>
+  Array.isArray(value) ? NOTES.map((note) => note.id).filter((id) => value.includes(id)) : [];
+
 /** The notes found so far. They stay found when the player dies. */
 export class Journal {
   /** Kept in memory too, for when the browser saves nothing. */
-  private readonly found: Set<string>;
+  private found: Set<string>;
 
   constructor(private readonly storage: Pick<Storage, 'getItem' | 'setItem'>) {
     this.found = new Set(this.read());
@@ -21,11 +25,19 @@ export class Journal {
   }
 
   add(note: Note): void {
-    this.found.add(note.id);
+    this.replaceAll([...this.found, note.id]);
+  }
+
+  all(): string[] {
+    return readNotes([...this.found]);
+  }
+
+  replaceAll(ids: string[]): void {
+    this.found = new Set(ids);
     try {
       this.storage.setItem(KEY, JSON.stringify([...this.found]));
     } catch {
-      // Storage is full or switched off. The note lasts until the page closes.
+      // Storage is full or switched off. The notes last until the page closes.
     }
   }
 
@@ -39,8 +51,7 @@ export class Journal {
 
   private read(): string[] {
     try {
-      const saved: unknown = JSON.parse(this.storage.getItem(KEY) ?? '[]');
-      return Array.isArray(saved) ? NOTES.map((note) => note.id).filter((id) => saved.includes(id)) : [];
+      return readNotes(JSON.parse(this.storage.getItem(KEY) ?? '[]'));
     } catch {
       return [];
     }

@@ -91,8 +91,8 @@ body:has(#panel:not([hidden])) :is(#messages, #prompt) { visibility: hidden; }
 .buttons { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 28px; }
 
 #name-field { margin-top: 20px; }
-#name-field label { display: block; margin-bottom: 4px; }
-#name-field input {
+#name-field label, #save label { display: block; margin-bottom: 4px; }
+#name-field input, #save textarea {
   width: 100%;
   padding: 8px 12px 10px;
   border: 0;
@@ -101,11 +101,11 @@ body:has(#panel:not([hidden])) :is(#messages, #prompt) { visibility: hidden; }
   color: var(--bone);
   font: inherit;
 }
-#name-field input::placeholder { color: var(--stone); }
-#name-field input:focus { outline: none; border-color: var(--brass); }
-#name-hint { margin: 4px 0 0; color: var(--stone); font-size: 17px; }
+#name-field input::placeholder, #save textarea::placeholder { color: var(--stone); }
+#name-field input:focus, #save textarea:focus { outline: none; border-color: var(--brass); }
+#name-hint, #save .hint { margin: 4px 0 0; color: var(--stone); font-size: 17px; }
 
-#board h2, #journal h2 { margin: 0 0 16px; font-size: 40px; font-weight: 600; line-height: 1; }
+#board h2, #journal h2, #save h2, #save-confirm h2 { margin: 0 0 16px; font-size: 40px; font-weight: 600; line-height: 1; }
 #board-note { margin: 0; }
 #board-table { width: 100%; border-collapse: collapse; }
 #board-table th { color: var(--stone); font-weight: 400; text-align: left; }
@@ -113,6 +113,13 @@ body:has(#panel:not([hidden])) :is(#messages, #prompt) { visibility: hidden; }
 #board-table td:nth-child(2) { overflow-wrap: anywhere; }
 #board-table .you { color: var(--brass); }
 #panel button:focus-visible { outline: 3px solid var(--bone); outline-offset: 3px; }
+
+#save label { margin-top: 24px; }
+#save textarea { display: block; resize: none; font: 16px/1.4 monospace; word-break: break-all; color-scheme: dark; }
+#save p { margin: 0; }
+#save .buttons { margin-top: 14px; }
+#save-note { min-height: 1.3em; margin-top: 6px; color: var(--brass); }
+#save-confirm p { margin: 0 0 12px; }
 
 #journal section { margin-bottom: 22px; }
 #journal h3 { margin: 0 0 6px; color: var(--brass); font-size: 20px; font-weight: 400; }

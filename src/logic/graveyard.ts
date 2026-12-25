@@ -26,6 +26,17 @@ function readGhost(value: unknown): GhostRecord | null {
   return isUpgrades(upgrades) && Number.isInteger(xp) && xp >= 0 && xp < 1e5 ? { ...ghost, upgrades, xp } : null;
 }
 
+/** The sound ghosts in saved data, by floor. */
+export function readGhosts(value: unknown): Record<string, GhostRecord> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  const ghosts: Record<string, GhostRecord> = {};
+  for (const [floor, saved] of Object.entries(value)) {
+    const ghost = readGhost(saved);
+    if (ghost && /^[1-9]\d{0,2}$/.test(floor)) ghosts[floor] = ghost;
+  }
+  return ghosts;
+}
+
 /** Keeps the latest ghost for each floor. */
 export class Graveyard {
   constructor(private readonly storage: Pick<Storage, 'getItem' | 'setItem'>, private readonly key: string) {}
@@ -41,6 +52,14 @@ export class Graveyard {
   putToRest(floor: number): void {
     const ghosts = this.read();
     delete ghosts[String(floor)];
+    this.write(ghosts);
+  }
+
+  all(): Record<string, GhostRecord> {
+    return readGhosts(this.read());
+  }
+
+  replaceAll(ghosts: Record<string, GhostRecord>): void {
     this.write(ghosts);
   }
 

@@ -18,7 +18,7 @@ export const freshStart = (): Progress => ({ growth: { level: 1, xp: 0, picks: 0
 const isCount = (value: unknown, max: number): value is number => Number.isInteger(value) && (value as number) >= 0 && (value as number) <= max;
 
 /** Saved data can be old, damaged or edited, so each part is checked and only sound parts are kept. */
-function readProgress(value: unknown): Progress {
+export function readProgress(value: unknown): Progress {
   const fresh = freshStart();
   if (!value || typeof value !== 'object') return fresh;
   const { growth, upgrades, armory } = value as Partial<Record<keyof Progress, unknown>>;

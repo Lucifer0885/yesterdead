@@ -6,8 +6,8 @@ import { Ghost } from '../entities/ghost';
 import { type Arms, armsName, MAX_LEVEL, WEAPON_IDS } from '../entities/weapons';
 import { hud } from '../hud';
 import { centre, type Dungeon, generateDungeon, type Room } from '../logic/dungeon';
-import { type GhostRecord, Graveyard } from '../logic/graveyard';
-import { KILLS_FOR_GHOST, type SharedGhost } from '../logic/shared';
+import type { GhostRecord } from '../logic/graveyard';
+import { AT_REST, KILLS_FOR_GHOST, type SharedGhost } from '../logic/shared';
 import { distanceField, type Grid, lineOfSight } from '../logic/grid';
 import { HabitRecorder } from '../logic/habits';
 import { inSwing } from '../logic/hit';
@@ -15,8 +15,10 @@ import type { Intent } from '../logic/intent';
 import { Rng } from '../logic/rng';
 import { fetchGhosts, hasGhosts, newId, sendRun, takeGhosts } from '../online';
 import { play, type SoundName, toggleMute, unlockSound } from '../sound';
+import { graveyard, journal } from '../saves';
+import { chapterFor, ENDING, ENDING_PLACE, type Note, NOTES } from '../story';
 import { createTextures } from '../textures';
-import { type Theme, themeFor } from '../themes';
+import { type Theme, themeFor, THEMES } from '../themes';
 import { createPlace, TILE, Tiles } from '../tiles';
 
 /** What carries over from one floor to the next. */
@@ -40,8 +42,11 @@ interface Projectile {
 
 interface Pickup {
   image: Phaser.GameObjects.Image;
-  item: Arms | 'heart';
+  item: Arms | Note | 'heart';
 }
+
+const isNote = (item: Pickup['item']): item is Note => typeof item === 'object' && 'text' in item;
+const isArms = (item: Pickup['item']): item is Arms => typeof item === 'object' && 'level' in item;
 
 const MAX_HP = 6;
 const HEART_CHANCE = 0.16;
@@ -59,11 +64,6 @@ const newRun = (): Run => ({
   id: newId(), floor: 1, hp: MAX_HP, arms: { id: 'sword', level: 0 }, kills: 0, habits: new HabitRecorder(), seconds: 0,
 });
 
-const graveyard = new Graveyard({
-  // Looked up on use: just touching localStorage throws in some private modes.
-  getItem: (key) => localStorage.getItem(key),
-  setItem: (key, value) => localStorage.setItem(key, value),
-});
 
 const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
 
@@ -86,6 +86,8 @@ export class DungeonScene extends Phaser.Scene implements Arena {
   private projectiles: Projectile[] = [];
   private pickups: Pickup[] = [];
   private stairs!: Phaser.GameObjects.Image;
+  /** Waits by the stairs of the last place, once every note is found. */
+  private wren: Phaser.GameObjects.Image | null = null;
   private ground!: Phaser.GameObjects.Graphics;
   private trails!: Phaser.GameObjects.Graphics;
   private darkness!: Phaser.GameObjects.Image;
@@ -107,6 +109,7 @@ export class DungeonScene extends Phaser.Scene implements Arena {
     this.theme = themeFor(this.run.floor);
     this.now = 0;
     this.foes = [];
+    this.wren = null;
     this.ghosts = [];
     this.ghostRecord = graveyard.ghostOn(this.run.floor);
     this.strangers = takeGhosts(this.run.floor).slice(0, this.run.floor < 3 ? 1 : 2);
@@ -139,6 +142,7 @@ export class DungeonScene extends Phaser.Scene implements Arena {
 
     const exit = this.toWorld(centre(this.dungeon.rooms[this.dungeon.exitRoom]));
     this.stairs = this.add.image(exit.x, exit.y, place.stairs).setDepth(-8);
+    if (this.theme.id === ENDING_PLACE && journal.complete) this.wren = this.add.image(exit.x - 22, exit.y, 'wren').setDepth(exit.y);
     this.populate(rng);
     this.physics.add.collider([this.hero, ...this.foes, ...this.ghosts], walls);
     this.physics.add.collider(this.foes, this.foes);
@@ -158,7 +162,7 @@ export class DungeonScene extends Phaser.Scene implements Arena {
       introduced = true;
       this.halt({
         title: 'Yesterdead',
-        lines: ['Find the stairs. Get as deep as you can.', 'When you die, your ghost stays behind and fights like you did.'],
+        lines: ['You died, and every floor down is the day before.', 'When you die again, your ghost stays behind and fights like you did.'],
         controls: true,
         name: true,
         button: 'Enter the dungeon',
@@ -178,13 +182,17 @@ export class DungeonScene extends Phaser.Scene implements Arena {
   }
 
   private announceArrival(): void {
-    hud.arrive(this.theme.name);
+    const chapter = chapterFor(this.theme.id);
+    const again = this.run.floor > THEMES.length;
+    hud.arrive(again ? `${chapter.day}, again` : chapter.day, this.theme.name, again ? chapter.introAgain : chapter.intro);
     const lines = this.ghosts.map(({ owner, displayName, arms }) => {
       const held = armsName(arms).toLowerCase();
       if (!owner) return `Your ghost is on this floor, holding your ${held}.`;
       const victims = owner.victims > 0 ? ` Victims: ${owner.victims}.` : '';
       return `${displayName} is on this floor, holding a ${held}.${victims}`;
     });
+    if (this.pickups.some(({ item }) => isNote(item))) lines.push('There is a note somewhere on this floor.');
+    if (this.wren) lines.push('Somebody is waiting by the stairs.');
     // Sent even when empty, so a message from the last floor does not linger.
     hud.announce(lines.join('\n'));
   }
@@ -248,6 +256,8 @@ export class DungeonScene extends Phaser.Scene implements Arena {
     for (const stranger of this.strangers) place(stranger, stranger);
     for (const room of others) {
       if (ghostRooms.has(room)) continue;
+      // Nothing attacks while Wren is talking.
+      if (this.wren && room === rooms[exitRoom]) continue;
       const count = Math.min(7, rng.int(2, 3) + Math.floor(this.run.floor / 2));
       for (let i = 0; i < count; i++) {
         const spot = this.spotIn(room, rng);
@@ -263,6 +273,8 @@ export class DungeonScene extends Phaser.Scene implements Arena {
       const weapon = weapons.splice(rng.int(0, weapons.length - 1), 1)[0];
       if (room && weapon) this.drop({ id: weapon, level: 0 }, this.toWorld(centre(room)));
     }
+    const note = journal.nextIn(this.theme.id);
+    if (note) this.drop(note, this.spotIn(rng.pick(others.filter((room) => !ghostRooms.has(room))), rng));
   }
 
   private spotIn(room: Room, rng: Rng): { x: number; y: number } {
@@ -274,9 +286,12 @@ export class DungeonScene extends Phaser.Scene implements Arena {
   }
 
   private drop(item: Pickup['item'], at: { x: number; y: number }): void {
-    const image = this.add.image(at.x, at.y, item === 'heart' ? item : item.id).setDepth(-3);
-    if (item !== 'heart') image.setAngle(-45);
-    if (item !== 'heart' && item.level > 0) image.setTint(0x9fe0dc);
+    const texture = isArms(item) ? item.id : isNote(item) ? 'note' : item;
+    const image = this.add.image(at.x, at.y, texture).setDepth(-3);
+    if (isArms(item)) image.setAngle(-45);
+    if (isArms(item) && item.level > 0) image.setTint(0x9fe0dc);
+    // Paper is easy to miss on a pale floor, so it glimmers.
+    if (isNote(item)) this.tweens.add({ targets: image, alpha: 0.45, duration: 700, yoyo: true, repeat: -1 });
     this.pickups.push({ image, item });
   }
 
@@ -292,7 +307,7 @@ export class DungeonScene extends Phaser.Scene implements Arena {
     });
     keyboard.on('keydown-M', () => toggleMute());
     keyboard.on('keydown-ESC', () => {
-      if (hud.panelOpen && !this.over) hud.pressPanel();
+      if (hud.panelOpen && !this.over) hud.pressPanel('other');
       else this.pause();
     });
     this.input.on('pointerdown', () => {
@@ -456,33 +471,84 @@ export class DungeonScene extends Phaser.Scene implements Arena {
     return Math.hypot(thing.x - this.hero.x, thing.y - this.hero.y) < range;
   }
 
-  private weaponInReach(): Pickup | undefined {
-    return this.pickups.find(({ image, item }) => item !== 'heart' && this.reaches(image, USE_RANGE));
+  /** The closest thing the use key would act on. */
+  private inReach(): { prompt: string; use: () => void } | null {
+    const options = [
+      ...this.pickups.flatMap((pickup) => {
+        const { item, image } = pickup;
+        if (isArms(item)) return [{ at: image, prompt: `E: take the ${armsName(item).toLowerCase()}`, use: () => this.takeArms(pickup, item) }];
+        if (isNote(item)) return [{ at: image, prompt: 'E: read the note', use: () => this.readNote(pickup, item) }];
+        return [];
+      }),
+      { at: this.stairs, prompt: 'E: go down', use: () => this.goDown() },
+      ...(this.wren ? [{ at: this.wren, prompt: 'E: talk to Wren', use: () => this.talkToWren() }] : []),
+    ];
+    const away = ({ at }: { at: { x: number; y: number } }) => Math.hypot(at.x - this.hero.x, at.y - this.hero.y);
+    return options.filter((option) => away(option) < USE_RANGE).sort((a, b) => away(a) - away(b))[0] ?? null;
   }
 
   private use(): void {
-    if (!this.hero.alive) return;
-    const pickup = this.weaponInReach();
-    if (pickup && pickup.item !== 'heart') {
-      const old = this.hero.arms;
-      this.pickups.splice(this.pickups.indexOf(pickup), 1);
-      this.drop(old, pickup.image);
-      pickup.image.destroy();
-      this.hero.equip(pickup.item);
-      if (old.id !== pickup.item.id) this.run.habits.changedWeapon();
-      play('pickup');
-    } else if (this.reaches(this.stairs, USE_RANGE)) {
-      play('stairs');
-      this.scene.restart({
-        id: this.run.id,
-        floor: this.run.floor + 1,
-        hp: Math.min(MAX_HP, this.hero.hp + 1),
-        arms: this.hero.arms,
-        kills: this.run.kills,
-        habits: this.run.habits,
-        seconds: this.run.seconds + this.now / 1000,
-      } satisfies Run);
-    }
+    if (this.hero.alive) this.inReach()?.use();
+  }
+
+  private removePickup(pickup: Pickup): void {
+    this.pickups.splice(this.pickups.indexOf(pickup), 1);
+    this.tweens.killTweensOf(pickup.image);
+    pickup.image.destroy();
+  }
+
+  private takeArms(pickup: Pickup, arms: Arms): void {
+    const old = this.hero.arms;
+    this.drop(old, pickup.image);
+    this.removePickup(pickup);
+    this.hero.equip(arms);
+    if (old.id !== arms.id) this.run.habits.changedWeapon();
+    play('pickup');
+  }
+
+  private readNote(pickup: Pickup, note: Note): void {
+    journal.add(note);
+    this.removePickup(pickup);
+    play('pickup');
+    const left = NOTES.length - journal.count;
+    this.halt({
+      story: true,
+      title: note.title,
+      lines: [note.text, ...(left === 0 ? ['That is the last of them. You remember why you came down here.'] : [])],
+      button: 'Put it away',
+      onPress: () => this.resumePlay(),
+    });
+  }
+
+  private goDown(): void {
+    play('stairs');
+    this.scene.restart({
+      id: this.run.id,
+      floor: this.run.floor + 1,
+      hp: Math.min(MAX_HP, this.hero.hp + 1),
+      arms: this.hero.arms,
+      kills: this.run.kills,
+      habits: this.run.habits,
+      seconds: this.run.seconds + this.now / 1000,
+    } satisfies Run);
+  }
+
+  private talkToWren(): void {
+    const { title, lines, yes, no } = ENDING.question;
+    this.halt({
+      story: true, title, lines, button: yes, onPress: () => this.finishStory(),
+      other: { button: no, onPress: () => this.resumePlay() },
+    });
+  }
+
+  private finishStory(): void {
+    this.over = true;
+    this.finishRun(AT_REST, null, {
+      story: true,
+      title: ENDING.answer.title,
+      lines: [...ENDING.answer.lines, `You got here on floor ${this.run.floor} with ${this.run.kills} kills.`],
+      button: 'Start over',
+    });
   }
 
   private nearestAwakeGhost(): Ghost | undefined {
@@ -492,10 +558,6 @@ export class DungeonScene extends Phaser.Scene implements Arena {
 
   private refreshHud(): void {
     const ghost = this.nearestAwakeGhost();
-    const pickup = this.weaponInReach();
-    let prompt = '';
-    if (pickup && pickup.item !== 'heart') prompt = `E: take the ${armsName(pickup.item).toLowerCase()}`;
-    else if (this.reaches(this.stairs, USE_RANGE)) prompt = 'E: go down';
     hud.update({
       hp: Math.max(0, this.hero.hp),
       maxHp: MAX_HP,
@@ -504,7 +566,7 @@ export class DungeonScene extends Phaser.Scene implements Arena {
       place: this.theme.name,
       kills: this.run.kills,
       rollCharge: this.hero.rollCharge,
-      prompt,
+      prompt: this.inReach()?.prompt ?? '',
       ghost: ghost ? { name: ghost.displayName, health: Math.max(0, ghost.hp / ghost.maxHp), own: !ghost.owner } : null,
     });
   }
@@ -613,25 +675,35 @@ export class DungeonScene extends Phaser.Scene implements Arena {
   private die(killer: Actor): void {
     this.over = true;
     const legacy = this.leaveGhost(killer);
-    const { id, floor, kills, habits, seconds } = this.run;
-    const sent = sendRun({
-      id, floor, kills, arms: this.hero.arms, habits: habits.summary(), seconds: seconds + this.now / 1000,
-      killer: killer instanceof Ghost ? 'ghost' : killer.displayName.toLowerCase(),
-      killerGhost: killer instanceof Ghost ? (killer.owner?.id ?? null) : null,
-    });
-    void fetchGhosts(1);
     this.refreshHud();
     this.hero.setVelocity(0, 0).setAngle(90);
     const culprit = killer instanceof Ghost ? (killer.owner ? killer.displayName : 'Your own ghost') : `A ${killer.displayName.toLowerCase()}`;
-    this.time.delayedCall(700, () => {
+    const { floor, kills } = this.run;
+    const panel = {
+      title: 'You died',
+      lines: [
+        `${culprit} got you on floor ${floor}.`,
+        kills === 1 ? 'You took 1 down with you.' : `You took ${kills} down with you.`,
+        legacy,
+      ],
+      button: 'Try again',
+    };
+    const killerGhost = killer instanceof Ghost ? (killer.owner?.id ?? null) : null;
+    this.finishRun(killer instanceof Ghost ? 'ghost' : killer.displayName.toLowerCase(), killerGhost, panel, 700);
+  }
+
+  /** Sends the run off and shows how it ended. */
+  private finishRun(
+    killer: string, killerGhost: string | null, panel: { title: string; lines: string[]; button: string; story?: boolean }, delayMs = 0,
+  ): void {
+    const { id, floor, kills, habits, seconds } = this.run;
+    const sent = sendRun({
+      id, floor, kills, killer, killerGhost, arms: this.hero.arms, habits: habits.summary(), seconds: seconds + this.now / 1000,
+    });
+    void fetchGhosts(1);
+    const show = () => {
       this.halt({
-        title: 'You died',
-        lines: [
-          `${culprit} got you on floor ${this.run.floor}.`,
-          this.run.kills === 1 ? 'You took 1 down with you.' : `You took ${this.run.kills} down with you.`,
-          legacy,
-        ],
-        button: 'Try again',
+        ...panel,
         onPress: () => {
           unlockSound();
           this.scene.restart(newRun());
@@ -640,6 +712,8 @@ export class DungeonScene extends Phaser.Scene implements Arena {
       void sent.then((result) => {
         if (result && this.over && this.run.id === id) hud.addLine(`Your best run is number ${result.rank} of ${result.players}.`);
       });
-    });
+    };
+    if (delayMs > 0) this.time.delayedCall(delayMs, show);
+    else show();
   }
 }

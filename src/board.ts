@@ -1,9 +1,8 @@
 import { armsName } from './entities/weapons';
 import type { Score } from './logic/shared';
 import { fetchLeaderboard } from './online';
+import { showView } from './views';
 
-const main = document.getElementById('panel-main') as HTMLElement;
-const board = document.getElementById('board') as HTMLElement;
 const rows = document.getElementById('board-rows') as HTMLElement;
 const table = document.getElementById('board-table') as HTMLElement;
 const note = document.getElementById('board-note') as HTMLElement;
@@ -22,8 +21,7 @@ function row(score: Score): HTMLTableRowElement {
 }
 
 async function show(): Promise<void> {
-  main.hidden = true;
-  board.hidden = false;
+  showView('board');
   table.hidden = true;
   note.textContent = 'Loading…';
   back.focus();
@@ -37,13 +35,8 @@ async function show(): Promise<void> {
   rows.replaceChildren(...scores.top.map(row), ...(scores.you ? [row(scores.you)] : []));
 }
 
-export function closeBoard(): void {
-  board.hidden = true;
-  main.hidden = false;
-}
-
 open.addEventListener('click', () => void show());
 back.addEventListener('click', () => {
-  closeBoard();
+  showView('panel-main');
   open.focus();
 });

@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { getPlatformProxy } from 'wrangler';
-import { cleanName } from '../src/logic/shared';
+import { AT_REST, cleanName } from '../src/logic/shared';
 import worker from '../worker/index';
 
 // A real local D1 database, kept in memory.
@@ -91,6 +91,12 @@ describe('ghosts', () => {
     expect(ghosts[0]).toMatchObject({ name: 'Bo', arms: { id: 'spear', level: 1 }, habits });
     expect(JSON.stringify(ghosts)).not.toContain(other.player);
     expect(JSON.stringify(await get('/api/leaderboard', me))).not.toContain(other.player);
+  });
+
+  it('leaves none after a run that ended with the story', async () => {
+    expect((await post(run({ killer: AT_REST }))).status).toBe(201);
+    expect(await get('/api/ghosts?floor=2')).toEqual([]);
+    expect((await get('/api/leaderboard')).top).toHaveLength(1);
   });
 
   it('sends at most two', async () => {

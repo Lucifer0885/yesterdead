@@ -30,8 +30,14 @@
         </div>
         Space
       </div>
-      <div id="arrival"></div>
-      <div id="announce" role="status"></div>
+      <div id="messages">
+        <div id="arrival">
+          <div id="arrival-day"></div>
+          <div id="arrival-place"></div>
+          <div id="arrival-line"></div>
+        </div>
+        <div id="announce" role="status"></div>
+      </div>
       <div id="prompt"></div>
     </div>
     <div id="panel" role="dialog" aria-labelledby="panel-title" hidden>
@@ -48,14 +54,21 @@
           <dt>WASD</dt><dd>Move</dd>
           <dt>Mouse</dt><dd>Aim, hold left button to attack</dd>
           <dt>Space</dt><dd>Roll through attacks</dd>
-          <dt>E</dt><dd>Take a weapon, use the stairs</dd>
+          <dt>E</dt><dd>Take, read, talk, use the stairs</dd>
           <dt>Esc</dt><dd>Pause</dd>
           <dt>M</dt><dd>Mute</dd>
         </dl>
         <div class="buttons">
           <button id="panel-button" type="button"></button>
+          <button id="panel-other" class="quiet" type="button" hidden></button>
+          <button id="journal-open" class="quiet" type="button">Notes</button>
           <button id="board-open" class="quiet" type="button">Leaderboard</button>
         </div>
+        </div>
+        <div id="journal" hidden>
+          <h2>Notes</h2>
+          <div id="journal-list"></div>
+          <div class="buttons"><button id="journal-back" type="button">Back</button></div>
         </div>
         <div id="board" hidden>
           <h2>Deepest runs</h2>

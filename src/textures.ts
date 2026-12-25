@@ -95,6 +95,7 @@ const SPRITES: Record<string, string[]> = {
   bow: ['nn...', 's.n..', 's..n.', 's..n.', 's...n', 's...n', 's...n', 's..n.', 's..n.', 's.n..', 'nn...'],
   arrow: ['......s..', 'nnnnnnnss', '......s..'],
   spit: ['.yyy.', 'ywwwy', 'ywwwy', 'ywwwy', '.yyy.'],
+  note: ['wwwwww..', 'wwwwwww.', 'wSSSSwww', 'wwwwwwww', 'wSSSSSSw', 'wwwwwwww', 'wSSSSSww', 'wwwwwwww', 'wwwwwwww'],
   heart: ['.hh.hh.', 'hbhhhhh', 'hhhhhhh', '.hhhhh.', '..hhh..', '...h...'],
 };
 
@@ -110,9 +111,13 @@ const GHOST_PALETTE: Record<string, string> = { ...PALETTE, h: '#9fe0dc', C: '#5
 /** Other players' ghosts. */
 const STRANGER_PALETTE: Record<string, string> = { ...PALETTE, h: '#d3a6ea', C: '#8f62b0', b: '#fdf3ff', k: '#3e2356' };
 
+const WREN_PALETTE: Record<string, string> = { ...PALETTE, h: '#4f7fb5', C: '#35557f' };
+/** Wren is the younger one, so two rows shorter. */
+const WREN = SPRITES.player.filter((_, row) => row !== 8 && row !== 11);
+
 export function createTextures(scene: Phaser.Scene): void {
-  for (const [key, rows] of Object.entries({ ...SPRITES, ghost: SPRITES.player, stranger: SPRITES.player })) {
-    const palette = key === 'ghost' ? GHOST_PALETTE : key === 'stranger' ? STRANGER_PALETTE : PALETTE;
+  for (const [key, rows] of Object.entries({ ...SPRITES, ghost: SPRITES.player, stranger: SPRITES.player, wren: WREN })) {
+    const palette = key === 'ghost' ? GHOST_PALETTE : key === 'stranger' ? STRANGER_PALETTE : key === 'wren' ? WREN_PALETTE : PALETTE;
     const width = rows[0].length;
     const { texture, ctx } = context(scene, key, width, rows.length);
     rows.forEach((row, y) => {

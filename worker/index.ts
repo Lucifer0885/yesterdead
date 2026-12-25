@@ -1,5 +1,5 @@
 import type { WeaponId } from '../src/entities/weapons';
-import { isHabits, isId, KILLS_FOR_GHOST, type Leaderboard, readRun, type RunResult, type Score, type SharedGhost } from '../src/logic/shared';
+import { AT_REST, isHabits, isId, KILLS_FOR_GHOST, type Leaderboard, readRun, type RunResult, type Score, type SharedGhost } from '../src/logic/shared';
 
 export interface Env {
   DB: D1Database;
@@ -129,7 +129,7 @@ async function addRun(request: Request, env: Env): Promise<Response> {
 
   const now = Date.now();
   const { id: weapon, level } = run.arms;
-  const habits = run.kills >= KILLS_FOR_GHOST ? JSON.stringify(run.habits) : null;
+  const habits = run.kills >= KILLS_FOR_GHOST && run.killer !== AT_REST ? JSON.stringify(run.habits) : null;
   const added = await env.DB.prepare(
     `INSERT INTO runs (id, player, name, floor, kills, killer, weapon, level, habits, created_at)
      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10) ON CONFLICT (id) DO NOTHING`,

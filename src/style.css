@@ -45,7 +45,11 @@ html, body {
 }
 #roll.waiting #roll-icon { color: var(--stone); }
 #place, #kills { color: var(--stone); }
-#arrival { position: absolute; top: 24%; left: 24px; right: 24px; opacity: 0; text-align: center; font-size: clamp(34px, 6vw, 56px); font-weight: 600; line-height: 1.1; }
+#messages { position: absolute; top: 17%; left: 24px; right: 24px; text-align: center; }
+#arrival { opacity: 0; font-size: 24px; }
+#arrival-day { color: var(--brass); }
+#arrival-place { font-size: clamp(34px, 6vw, 56px); font-weight: 600; line-height: 1.1; }
+#arrival-line { max-width: 34em; margin: 8px auto 0; text-wrap: balance; }
 #prompt { position: absolute; left: 0; right: 0; bottom: 14%; text-align: center; font-size: 24px; }
 
 #ghost { position: absolute; top: 20px; left: 50%; width: min(300px, 34vw); transform: translateX(-50%); text-align: center; color: var(--ghost); }
@@ -53,7 +57,7 @@ html, body {
 #ghost.stranger #ghost-health { background: var(--stranger); }
 #ghost-bar { height: 10px; margin-top: 4px; background: #3a2f48; }
 #ghost-health { height: 100%; background: var(--ghost); }
-#announce { position: absolute; top: calc(24% + 76px); left: 24px; right: 24px; opacity: 0; text-align: center; white-space: pre-line; font-size: 26px; color: var(--ghost); }
+#announce { margin-top: 14px; opacity: 0; white-space: pre-line; font-size: 22px; color: var(--ghost); }
 
 #hurt {
   position: fixed;
@@ -63,7 +67,9 @@ html, body {
   background: radial-gradient(transparent 45%, var(--cloak));
 }
 
-#panel { position: fixed; inset: 0; display: grid; place-items: safe center; padding: 24px; overflow: auto; background: rgb(14 9 24 / 0.78); }
+#panel { position: fixed; inset: 0; display: grid; place-items: safe center; padding: 24px; overflow: auto; background: rgb(14 9 24 / 0.88); }
+/* Messages would show through behind the text. */
+body:has(#panel:not([hidden])) :is(#messages, #prompt) { visibility: hidden; }
 #panel-body { width: min(480px, 100%); }
 #panel h1 { margin: 0 0 8px; font-size: clamp(44px, 9vw, 72px); font-weight: 600; line-height: 1; }
 #panel-lines p { margin: 0 0 4px; }
@@ -99,7 +105,7 @@ html, body {
 #name-field input:focus { outline: none; border-color: var(--brass); }
 #name-hint { margin: 4px 0 0; color: var(--stone); font-size: 17px; }
 
-#board h2 { margin: 0 0 16px; font-size: 40px; font-weight: 600; line-height: 1; }
+#board h2, #journal h2 { margin: 0 0 16px; font-size: 40px; font-weight: 600; line-height: 1; }
 #board-note { margin: 0; }
 #board-table { width: 100%; border-collapse: collapse; }
 #board-table th { color: var(--stone); font-weight: 400; text-align: left; }
@@ -107,3 +113,12 @@ html, body {
 #board-table td:nth-child(2) { overflow-wrap: anywhere; }
 #board-table .you { color: var(--brass); }
 #panel button:focus-visible { outline: 3px solid var(--bone); outline-offset: 3px; }
+
+#journal section { margin-bottom: 22px; }
+#journal h3 { margin: 0 0 6px; color: var(--brass); font-size: 20px; font-weight: 400; }
+#journal h4 { margin: 12px 0 2px; font-size: 22px; font-weight: 600; }
+#journal p { margin: 0; }
+#journal small { display: block; margin-top: 8px; color: var(--stone); font-size: 17px; }
+
+#panel.story h1 { margin-bottom: 18px; color: var(--brass); font-size: 34px; }
+#panel.story #panel-lines p { margin-bottom: 14px; font-size: 24px; line-height: 1.45; }

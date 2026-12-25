@@ -1,5 +1,7 @@
-import { closeBoard } from './board';
+import './board';
+import { refreshJournalButton } from './journal-view';
 import { nickname } from './online';
+import { showView } from './views';
 
 /** Text and hearts sit in HTML above the canvas, so they stay sharp at any zoom. */
 function element<T extends HTMLElement = HTMLElement>(id: string): T {
@@ -26,11 +28,18 @@ export interface Panel {
   title: string;
   lines: string[];
   controls?: boolean;
+  /** Set for reading: smaller title, bigger text, no menu buttons. */
+  story?: boolean;
   /** Offers the nickname field. */
   name?: boolean;
   button: string;
   onPress: () => void;
+  /** A second choice. Escape picks this one when it is there. */
+  other?: { button: string; onPress: () => void };
 }
+
+/** A panel can open mid-fight, so clicks and keys meant for the fight must not close it. */
+const SETTLE_MS = 350;
 
 let shown = '';
 let charge = 1;
@@ -46,6 +55,8 @@ function showRoll(next: number): void {
 }
 
 let press: (() => void) | null = null;
+let pressOther: (() => void) | null = null;
+let openedAt = 0;
 
 export const hud = {
   update(state: HudState): void {
@@ -74,12 +85,14 @@ export const hud = {
     }
   },
 
-  /** The name of a place, on arrival. */
-  arrive(place: string): void {
+  /** The day, the place and a line of the story, on arrival. */
+  arrive(day: string, place: string, line: string): void {
     const title = element('arrival');
-    title.textContent = place;
+    element('arrival-day').textContent = day;
+    element('arrival-place').textContent = place;
+    element('arrival-line').textContent = line;
     title.getAnimations().forEach((animation) => animation.cancel());
-    title.animate([{ opacity: 0 }, { opacity: 1, offset: 0.15 }, { opacity: 1, offset: 0.75 }, { opacity: 0 }], 3200);
+    title.animate([{ opacity: 0 }, { opacity: 1, offset: 0.08 }, { opacity: 1, offset: 0.85 }, { opacity: 0 }], 5500);
   },
 
   /** A line that fades by itself. */
@@ -103,7 +116,14 @@ export const hud = {
         return p;
       }),
     );
-    closeBoard();
+    showView('panel-main');
+    element('panel').classList.toggle('story', panel.story === true);
+    element('journal-open').hidden = element('board-open').hidden = panel.story === true;
+    refreshJournalButton();
+    element('panel-other').hidden = !panel.other;
+    element('panel-other').textContent = panel.other?.button ?? '';
+    pressOther = panel.other?.onPress ?? null;
+    openedAt = performance.now();
     element('controls').hidden = !panel.controls;
     element('name-field').hidden = !panel.name;
     element('panel-button').textContent = panel.button;
@@ -122,9 +142,11 @@ export const hud = {
     return press !== null;
   },
 
-  pressPanel(): void {
-    const action = press;
+  pressPanel(choice: 'main' | 'other' = 'main'): void {
+    if (performance.now() - openedAt < SETTLE_MS) return;
+    const action = choice === 'other' ? (pressOther ?? press) : press;
     press = null;
+    pressOther = null;
     element('panel').hidden = true;
     element('panel-button').blur();
     action?.();
@@ -132,6 +154,7 @@ export const hud = {
 };
 
 element('panel-button').addEventListener('click', () => hud.pressPanel());
+element('panel-other').addEventListener('click', () => hud.pressPanel('other'));
 
 const nameInput = element<HTMLInputElement>('name');
 nameInput.value = nickname.get();

@@ -5,6 +5,8 @@ import type { Habits } from './habits';
 /** Shorter runs leave no ghost, so dying on purpose is not worth it. */
 export const KILLS_FOR_GHOST = 5;
 export const NAME_LENGTH = 16;
+/** Stands in for the killer when a run ends with the story. Such a run leaves no ghost. */
+export const AT_REST = 'nobody';
 
 export interface RunReport {
   /** Made by the game, so a repeated send is only counted once. */

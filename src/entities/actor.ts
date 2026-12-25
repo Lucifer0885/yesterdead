@@ -7,11 +7,17 @@ import type { Fighter } from './fighter';
 export type Side = 'player' | 'foe';
 
 export interface Shot {
-  texture: 'arrow' | 'spit';
+  texture: 'arrow' | 'spit' | 'wind';
   angle: number;
   speed: number;
   damage: number;
   knockback: number;
+  /** Gone after this long. */
+  lifeMs?: number;
+  /** Walls it can still bounce off. */
+  bounces?: number;
+  /** Flies on through whatever it hits. */
+  through?: boolean;
 }
 
 export interface Swing {
@@ -34,6 +40,8 @@ export interface Arena {
   /** Hits every enemy of the attacker in the swing that is not in `struck` yet. */
   swing(attacker: Actor, swing: Swing, struck: Set<Actor>): void;
   shoot(attacker: Actor, shot: Shot): void;
+  /** Hits every enemy of the attacker within the radius that is not in `struck`. */
+  blast(attacker: Actor, radius: number, damage: number, knockback: number, struck?: Set<Actor>): void;
   sfx(name: SoundName): void;
   shake(strength: number): void;
   /** A foe's close attack was just let loose. */
@@ -57,7 +65,7 @@ export abstract class Actor extends Phaser.Physics.Arcade.Sprite {
     texture: string,
     readonly side: Side,
     readonly displayName: string,
-    readonly maxHp: number,
+    public maxHp: number,
     readonly radius: number,
   ) {
     super(arena, x, y, texture);
@@ -114,6 +122,9 @@ export abstract class Actor extends Phaser.Physics.Arcade.Sprite {
 
   /** Called after damage that did not kill. */
   abstract onHurt(): void;
+
+  /** Stops whatever it was doing, for a while. */
+  abstract daze(ms: number): void;
 
   override destroy(fromScene?: boolean): void {
     this.shadow?.destroy();

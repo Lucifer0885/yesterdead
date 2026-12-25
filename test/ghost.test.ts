@@ -89,7 +89,7 @@ describe('ghost brain', () => {
 });
 
 describe('graveyard', () => {
-  const ghost: GhostRecord = { arms: { id: 'spear', level: 1 }, habits, kills: 9, killer: 'ram', diedAt: 1 };
+  const ghost: GhostRecord = { arms: { id: 'spear', level: 1 }, upgrades: ['second'], habits, kills: 9, killer: 'ram', diedAt: 1 };
 
   it('keeps one ghost per floor until it is put to rest', () => {
     const yard = new Graveyard(fakeStorage());
@@ -103,11 +103,17 @@ describe('graveyard', () => {
     expect(yard.ghostOn(4)?.kills).toBe(20);
   });
 
+  it('still reads ghosts from before there were upgrades', () => {
+    const { upgrades: _, ...old } = ghost;
+    expect(new Graveyard(fakeStorage(JSON.stringify({ 1: old }))).ghostOn(1)).toEqual({ ...ghost, upgrades: [] });
+  });
+
   it('ignores damaged or edited saves', () => {
     const bad = [
       'not json', 'null', '[]', '{"1":null}', '{"1":{}}',
       JSON.stringify({ 1: { ...ghost, arms: { id: 'cannon', level: 0 } } }),
       JSON.stringify({ 1: { ...ghost, arms: { id: 'bow', level: 99 } } }),
+      JSON.stringify({ 1: { ...ghost, upgrades: ['laser'] } }),
       JSON.stringify({ 1: { ...ghost, habits: { ...habits, range: 'far' } } }),
     ];
     for (const save of bad) expect(new Graveyard(fakeStorage(save)).ghostOn(1), save).toBeNull();

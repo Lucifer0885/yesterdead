@@ -1,5 +1,6 @@
 import type { WeaponId } from '../src/entities/weapons';
 import { AT_REST, isHabits, isId, KILLS_FOR_GHOST, type Leaderboard, readRun, type RunResult, type Score, type SharedGhost } from '../src/logic/shared';
+import { isUpgrades } from '../src/logic/upgrades';
 
 export interface Env {
   DB: D1Database;
@@ -58,12 +59,12 @@ async function ghosts(request: Request, url: URL, env: Env): Promise<Response> {
   const floor = Number(url.searchParams.get('floor'));
   if (!Number.isInteger(floor) || floor < 1 || floor > 999) return refuse(400, 'Unknown floor');
   const { results } = await env.DB.prepare(
-    `SELECT id, player, name, weapon, level, habits, victims FROM runs
+    `SELECT id, player, name, weapon, level, upgrades, habits, victims FROM runs
      WHERE habits IS NOT NULL AND floor = ?1 AND player != ?2
      ORDER BY created_at DESC LIMIT ?3`,
   )
     .bind(floor, playerOf(request), GHOST_POOL)
-    .all<{ id: string; player: string; name: string; weapon: WeaponId; level: number; habits: string; victims: number }>();
+    .all<{ id: string; player: string; name: string; weapon: WeaponId; level: number; upgrades: string; habits: string; victims: number }>();
 
   const chosen: SharedGhost[] = [];
   const players = new Set<string>();
@@ -71,9 +72,10 @@ async function ghosts(request: Request, url: URL, env: Env): Promise<Response> {
   while (pool.length > 0 && chosen.length < 2) {
     const [row] = pool.splice(Math.floor(Math.random() * pool.length), 1);
     const habits: unknown = JSON.parse(row.habits);
-    if (players.has(row.player) || !isHabits(habits)) continue;
+    const upgrades: unknown = JSON.parse(row.upgrades);
+    if (players.has(row.player) || !isHabits(habits) || !isUpgrades(upgrades)) continue;
     players.add(row.player);
-    chosen.push({ id: row.id, name: row.name, arms: { id: row.weapon, level: row.level }, habits, victims: row.victims });
+    chosen.push({ id: row.id, name: row.name, arms: { id: row.weapon, level: row.level }, upgrades, habits, victims: row.victims });
   }
   return json(chosen);
 }
@@ -131,10 +133,10 @@ async function addRun(request: Request, env: Env): Promise<Response> {
   const { id: weapon, level } = run.arms;
   const habits = run.kills >= KILLS_FOR_GHOST && run.killer !== AT_REST ? JSON.stringify(run.habits) : null;
   const added = await env.DB.prepare(
-    `INSERT INTO runs (id, player, name, floor, kills, killer, weapon, level, habits, created_at)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10) ON CONFLICT (id) DO NOTHING`,
+    `INSERT INTO runs (id, player, name, floor, kills, killer, weapon, level, habits, created_at, upgrades)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11) ON CONFLICT (id) DO NOTHING`,
   )
-    .bind(run.id, run.player, run.name, run.floor, run.kills, run.killer, weapon, level, habits, now)
+    .bind(run.id, run.player, run.name, run.floor, run.kills, run.killer, weapon, level, habits, now, JSON.stringify(run.upgrades))
     .run();
 
   if (added.meta.changes > 0) {

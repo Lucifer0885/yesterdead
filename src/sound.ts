@@ -14,6 +14,8 @@ const SOUNDS = {
   warn: ['square', 520, 620, 0.07, 0.04],
   crash: ['sawtooth', 90, 30, 0.35, 0.22],
   pickup: ['sine', 440, 880, 0.16, 0.14],
+  ready: ['sine', 700, 1050, 0.1, 0.1],
+  level: ['triangle', 330, 990, 0.4, 0.16],
   stairs: ['sine', 330, 90, 0.5, 0.18],
 } satisfies Record<string, Shape>;
 

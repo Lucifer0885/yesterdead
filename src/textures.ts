@@ -94,6 +94,7 @@ const SPRITES: Record<string, string[]> = {
   ],
   bow: ['nn...', 's.n..', 's..n.', 's..n.', 's...n', 's...n', 's...n', 's..n.', 's..n.', 's.n..', 'nn...'],
   arrow: ['......s..', 'nnnnnnnss', '......s..'],
+  wind: ['bb....', '..bb..', '...bb.', '...bbb', '...bbb', '...bb.', '..bb..', 'bb....'],
   spit: ['.yyy.', 'ywwwy', 'ywwwy', 'ywwwy', '.yyy.'],
   note: ['wwwwww..', 'wwwwwww.', 'wSSSSwww', 'wwwwwwww', 'wSSSSSSw', 'wwwwwwww', 'wSSSSSww', 'wwwwwwww', 'wwwwwwww'],
   heart: ['.hh.hh.', 'hbhhhhh', 'hhhhhhh', '.hhhhh.', '..hhh..', '...h...'],

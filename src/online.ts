@@ -1,5 +1,6 @@
 /** Talks to the server. The game must stay playable when any of this fails. */
 import { cleanName, isArms, isHabits, isId, type Leaderboard, type RunReport, type RunResult, type SharedGhost } from './logic/shared';
+import { isUpgrades } from './logic/upgrades';
 
 const PLAYER_KEY = 'yesterdead.player';
 const NAME_KEY = 'yesterdead.name';
@@ -66,7 +67,7 @@ const waiting = new Map<number, SharedGhost[]>();
 
 export async function fetchGhosts(floor: number): Promise<void> {
   const ghosts = await call<SharedGhost[]>(`/api/ghosts?floor=${floor}`);
-  if (Array.isArray(ghosts)) waiting.set(floor, ghosts.filter((ghost) => isId(ghost.id) && isArms(ghost.arms) && isHabits(ghost.habits)));
+  if (Array.isArray(ghosts)) waiting.set(floor, ghosts.filter((ghost) => isId(ghost.id) && isArms(ghost.arms) && isUpgrades(ghost.upgrades) && isHabits(ghost.habits)));
 }
 
 export const hasGhosts = (floor: number): boolean => (waiting.get(floor)?.length ?? 0) > 0;

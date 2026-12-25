@@ -122,3 +122,29 @@ body:has(#panel:not([hidden])) :is(#messages, #prompt) { visibility: hidden; }
 
 #panel.story h1 { margin-bottom: 18px; color: var(--brass); font-size: 34px; }
 #panel.story #panel-lines p { margin-bottom: 14px; font-size: 24px; line-height: 1.45; }
+
+#level { margin-top: 6px; color: var(--stone); }
+#xp-bar { width: 171px; height: 7px; margin-top: 2px; background: #3a2f48; }
+#xp { height: 100%; background: var(--brass); transition: width 150ms; }
+#picks { margin-top: 8px; color: var(--brass); font-size: 22px; animation: beckon 1.4s ease-in-out infinite; }
+@keyframes beckon { 50% { opacity: 0.55; } }
+@media (prefers-reduced-motion: reduce) { #picks { animation: none; } #xp { transition: none; } }
+
+#panel.choosing h1 { font-size: 40px; }
+#panel-choices { display: grid; gap: 12px; }
+#panel.choosing #panel-choices { margin-top: 20px; }
+#panel-choices button {
+  display: grid;
+  grid-template-columns: 34px 1fr auto;
+  gap: 2px 8px;
+  align-items: baseline;
+  padding: 14px 18px 16px;
+  background: #2a2138;
+  text-align: left;
+}
+#panel-choices button:hover, #panel-choices button:focus-visible { background: #3a2f48; }
+#panel-choices .key { grid-row: 1 / 3; align-self: center; color: var(--brass); font-size: 30px; }
+#panel-choices .kind { color: var(--stone); font-size: 17px; }
+#panel-choices .text { grid-column: 2 / 4; font-size: 20px; }
+#panel.choosing #panel-button { background: #3a2f48; }
+#panel.choosing #panel-button:hover { background: #4a3d5c; }

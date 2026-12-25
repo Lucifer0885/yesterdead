@@ -1,0 +1,48 @@
+import { describe, expect, it } from 'vitest';
+import { WEAPON_IDS } from '../src/entities/weapons';
+import { Rng } from '../src/logic/rng';
+import { fits, gain, ghostKnows, isUpgrades, listUpgrades, offer, UPGRADES, type UpgradeId, xpFor } from '../src/logic/upgrades';
+
+describe('experience', () => {
+  it('gives a pick per level and keeps what is left over', () => {
+    const start = { level: 1, xp: 0, picks: 0 };
+    expect(gain(start, xpFor(1) - 1)).toEqual({ level: 1, xp: xpFor(1) - 1, picks: 0 });
+    expect(gain(start, xpFor(1) + xpFor(2) + 3)).toEqual({ level: 3, xp: 3, picks: 2 });
+  });
+});
+
+describe('offers', () => {
+  it('are always different, useful with the weapon in hand, and run out cleanly', () => {
+    const rng = new Rng(7);
+    for (const weapon of WEAPON_IDS) {
+      for (let run = 0; run < 30; run++) {
+        const known: UpgradeId[] = [];
+        for (;;) {
+          const options = offer(known, weapon, rng);
+          if (options.length === 0) break;
+          expect(new Set(options).size).toBe(options.length);
+          expect(options.every((id) => fits(id, weapon))).toBe(true);
+          if (known.length < 2) expect(options.filter((id) => 'weapon' in UPGRADES[id]).length).toBeGreaterThan(0);
+          known.push(options[rng.int(0, options.length - 1)]);
+          expect(isUpgrades(known)).toBe(true);
+        }
+        expect(known.length).toBe(weapon === 'bow' ? 15 : 16);
+      }
+    }
+  });
+});
+
+describe('ghosts and saves', () => {
+  it('ghosts keep only what they can use', () => {
+    expect(ghostKnows(['whirl', 'twin', 'riposte', 'heart', 'heart'], 'sword')).toEqual(['whirl', 'heart', 'heart']);
+  });
+
+  it('refuses unknown, repeated or endless lists', () => {
+    expect(isUpgrades(['heart', 'heart', 'whirl'])).toBe(true);
+    for (const bad of [null, {}, ['laser'], ['whirl', 'whirl'], Array(6).fill('edge'), [['whirl']]]) expect(isUpgrades(bad)).toBe(false);
+  });
+
+  it('counts repeats in the list', () => {
+    expect(listUpgrades(['heart', 'whirl', 'heart'])).toBe('Extra heart x2, Whirl');
+  });
+});

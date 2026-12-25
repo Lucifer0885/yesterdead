@@ -158,6 +158,10 @@ export class Foe extends Actor {
     }
   }
 
+  daze(ms: number): void {
+    this.enter('recover', ms);
+  }
+
   onHurt(): void {
     if (this.mood === 'asleep') this.wake();
     else if (!this.stats.heavy) this.enter('recover', STAGGER_MS);

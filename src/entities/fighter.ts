@@ -1,5 +1,7 @@
 import type * as Phaser from 'phaser';
+import { inSwing } from '../logic/hit';
 import type { Intent } from '../logic/intent';
+import { fits, timesTaken, type UpgradeId } from '../logic/upgrades';
 import { Actor, type Arena, type Side } from './actor';
 import { type Arms, damageAt, WEAPONS, type Weapon } from './weapons';
 
@@ -9,6 +11,11 @@ const WALK_SPEED = 94;
 const ROLL_SPEED = 235;
 const ROLL_MS = 250;
 const THRUST_ARC = 0.8;
+const FULL_CIRCLE = Math.PI * 2;
+const SHOCK_RADIUS = 62;
+const FLURRY_MS = 3000;
+/** A thrust this soon after a roll counts as straight out of it. */
+const RUNNING_MS = 260;
 
 /** Timing that differs between the player and a ghost. */
 export interface FighterStyle {
@@ -33,6 +40,7 @@ export interface FighterOptions {
   name: string;
   maxHp: number;
   arms: Arms;
+  upgrades: readonly UpgradeId[];
   style: FighterStyle;
   alpha: number;
 }
@@ -40,6 +48,7 @@ export interface FighterOptions {
 /** A weapon-wielding, rolling character: the player, or a ghost of one. */
 export class Fighter extends Actor {
   arms: Arms;
+  upgrades: readonly UpgradeId[];
   aim = 0;
   /** Attacks started so far. */
   attacks = 0;
@@ -50,6 +59,18 @@ export class Fighter extends Actor {
   private rollReadyAt = 0;
   private swingSide = 1;
   private struck = new Set<Actor>();
+  /** Blows struck so far, for the upgrades that count them. */
+  private blows = 0;
+  /** Set for the length of one attack. */
+  private whirling = false;
+  private running = false;
+  private followUp = false;
+  private skipRecovery = false;
+  /** Riposte: earned by a roll, spent on the next blow. */
+  private primed = false;
+  private power = 1;
+  private lastRollEnd = -Infinity;
+  private flurryUntil = 0;
   private readonly held: Phaser.GameObjects.Image;
 
   constructor(
@@ -60,11 +81,46 @@ export class Fighter extends Actor {
   ) {
     super(arena, x, y, options.texture, options.side, options.name, options.maxHp, 5);
     this.arms = options.arms;
+    this.upgrades = options.upgrades;
     this.held = arena.add.image(x, y, this.arms.id).setOrigin(0, 0.5);
   }
 
+  /** The weapon as it is being used right now. */
   get weapon(): Weapon {
-    return WEAPONS[this.arms.id];
+    const weapon: Weapon = WEAPONS[this.arms.id];
+    if (weapon.kind === 'ranged') return weapon;
+    if (this.whirling) return { ...weapon, arc: FULL_CIRCLE, reach: weapon.reach + 4, lunge: 0 };
+    if (this.running) return { ...weapon, reach: weapon.reach + 6, lunge: weapon.lunge * 3.5 };
+    return weapon;
+  }
+
+  has(id: UpgradeId): boolean {
+    return this.upgrades.includes(id) && fits(id, this.arms.id);
+  }
+
+  get rolling(): boolean {
+    return this.phase === 'roll';
+  }
+
+  /** Swat: whether a shot at this offset is caught by the swing in progress. */
+  swats(dx: number, dy: number): boolean {
+    const { weapon } = this;
+    return this.phase === 'strike' && weapon.kind === 'melee' && this.has('swat') &&
+      inSwing(dx, dy, 5, this.aim, weapon.reach, Math.max(weapon.arc, 1));
+  }
+
+  /** An attack passed through this fighter's roll. */
+  rolledThrough(): void {
+    if (this.primed || !this.has('riposte')) return;
+    this.primed = true;
+    this.held.setTint(0xf0b541);
+    this.arena.sfx('ready');
+  }
+
+  /** This fighter just killed something. */
+  onKill(): void {
+    if (this.has('flurry')) this.flurryUntil = this.arena.now + FLURRY_MS;
+    if (this.has('follow') && this.phase === 'strike') this.skipRecovery = true;
   }
 
   get canRoll(): boolean {
@@ -83,7 +139,7 @@ export class Fighter extends Actor {
 
   /** The hero has hearts, not hit points, so blows against them count in hearts. */
   private get blow(): number {
-    if (this.side === 'player') return damageAt(this.arms);
+    if (this.side === 'player') return damageAt(this.arms) * (1 + 0.15 * timesTaken(this.upgrades, 'edge')) * this.power;
     return this.arms.id === 'hammer' ? 2 : 1;
   }
 
@@ -96,6 +152,7 @@ export class Fighter extends Actor {
   equip(arms: Arms): void {
     this.arms = arms;
     this.held.setTexture(arms.id);
+    this.settle();
     this.enter('free', 0);
   }
 
@@ -109,6 +166,7 @@ export class Fighter extends Actor {
     // A roll cuts an attack short, so dodging is always an option.
     if (intent.roll && this.canRoll) {
       this.rollAngle = length > 0 ? Math.atan2(my, mx) : intent.aim;
+      this.settle();
       this.enter('roll', ROLL_MS);
       this.rollReadyAt = now + this.options.style.rollCooldown;
       this.safeUntil = Math.max(this.safeUntil, now + ROLL_MS);
@@ -116,7 +174,9 @@ export class Fighter extends Actor {
     }
     if (this.phase !== 'free' && now >= this.phaseEnd) this.advance();
     if (this.phase === 'free' && intent.attack) {
-      this.enter('windup', this.weapon.windup + style.extraWindup);
+      this.whirling = this.has('whirl') && this.blows % 3 === 2;
+      this.running = this.has('running') && now - this.lastRollEnd < RUNNING_MS;
+      this.enter('windup', this.weapon.windup * this.haste + style.extraWindup);
       this.attacks++;
     }
     // Aim locks once the blow is on its way.
@@ -142,6 +202,16 @@ export class Fighter extends Actor {
     this.pose(length > 0);
   }
 
+  private get haste(): number {
+    return this.arena.now < this.flurryUntil ? 0.5 : 1;
+  }
+
+  /** Forgets everything that was special about the last attack. */
+  private settle(): void {
+    this.whirling = this.running = this.followUp = this.skipRecovery = false;
+    this.power = 1;
+  }
+
   private enter(phase: Phase, ms: number): void {
     this.phase = phase;
     this.phaseStart = this.arena.now;
@@ -155,19 +225,58 @@ export class Fighter extends Actor {
       if (this.side === 'foe') this.arena.threatened(this);
       this.struck.clear();
       this.swingSide *= -1;
+      this.blows++;
+      this.power = (this.primed ? 2 : 1) * (this.running ? 2 : 1) * (this.followUp ? 0.6 : 1);
+      if (this.primed) {
+        this.primed = false;
+        this.held.clearTint();
+      }
       if (weapon.kind === 'ranged') {
-        this.arena.shoot(this, {
-          texture: 'arrow', angle: this.aim, speed: weapon.shotSpeed,
-          damage: this.blow, knockback: weapon.knockback,
-        });
+        this.loose(weapon.shotSpeed, weapon.knockback);
         this.arena.sfx('shoot');
       } else {
+        if (this.has('windblade') && this.blows % 2 === 0) {
+          this.arena.shoot(this, {
+            texture: 'wind', angle: this.aim, speed: 210, damage: this.softer(0.6), knockback: 90, lifeMs: 430, through: true,
+          });
+        }
         this.arena.sfx('swing');
       }
     } else if (this.phase === 'strike') {
-      this.enter('recovery', weapon.recovery * this.options.style.recovery);
+      if (this.has('shockwave')) {
+        this.arena.blast(this, SHOCK_RADIUS, this.softer(0.5), 220, this.struck);
+        this.arena.shake(0.006);
+      }
+      if (this.has('second') && !this.followUp) {
+        // A ghost's follow-up is slower, so it can be read.
+        this.followUp = true;
+        this.running = false;
+        this.enter('windup', this.side === 'foe' ? 240 : 50);
+      } else if (this.skipRecovery) {
+        this.settle();
+        this.enter('free', 0);
+      } else {
+        this.enter('recovery', weapon.recovery * this.options.style.recovery * this.haste);
+      }
     } else {
+      if (this.phase === 'roll') this.lastRollEnd = this.arena.now;
+      this.settle();
       this.enter('free', 0);
+    }
+  }
+
+  /** Part of a blow, though against the hero nothing does less than a heart. */
+  private softer(share: number): number {
+    return this.side === 'player' ? this.blow * share : 1;
+  }
+
+  private loose(speed: number, knockback: number): void {
+    const twin = this.has('twin');
+    for (const spread of twin ? [-0.04, 0.04] : [0]) {
+      this.arena.shoot(this, {
+        texture: 'arrow', angle: this.aim + spread, speed, damage: twin ? this.softer(0.65) : this.blow, knockback,
+        bounces: this.has('ricochet') ? 2 : 0, through: this.has('through'),
+      });
     }
   }
 
@@ -230,7 +339,14 @@ export class Fighter extends Actor {
     const { weapon, aim, progress } = this;
     const reach = weapon.kind === 'melee' ? weapon.reach + 6 : 150;
     const colour = this.options.texture === 'stranger' ? 0xd3a6ea : 0x9fe0dc;
-    if (weapon.kind === 'melee' && weapon.arc > THRUST_ARC) {
+    if (this.has('shockwave')) {
+      g.fillStyle(colour, 0.08 + 0.14 * progress);
+      g.fillCircle(this.x, this.y, SHOCK_RADIUS * progress);
+    }
+    if (this.whirling) {
+      g.fillStyle(colour, 0.15 + 0.25 * progress);
+      g.fillCircle(this.x, this.y, reach * progress);
+    } else if (weapon.kind === 'melee' && weapon.arc > THRUST_ARC) {
       g.fillStyle(colour, 0.15 + 0.25 * progress);
       g.slice(this.x, this.y, reach * progress, aim - weapon.arc / 2, aim + weapon.arc / 2);
       g.fillPath();
@@ -238,6 +354,12 @@ export class Fighter extends Actor {
       g.lineStyle(weapon.kind === 'melee' ? 9 : 4, colour, 0.15 + 0.25 * progress);
       g.lineBetween(this.x, this.y, this.x + Math.cos(aim) * reach * progress, this.y + Math.sin(aim) * reach * progress);
     }
+  }
+
+  daze(ms: number): void {
+    if (this.phase === 'roll') return;
+    this.settle();
+    this.enter('recovery', ms);
   }
 
   onHurt(): void {

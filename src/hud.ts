@@ -13,6 +13,11 @@ function element<T extends HTMLElement = HTMLElement>(id: string): T {
 export interface HudState {
   hp: number;
   maxHp: number;
+  level: number;
+  /** Progress to the next level, 0 to 1. */
+  xp: number;
+  /** Upgrades waiting to be chosen. */
+  picks: number;
   weapon: string;
   floor: number;
   place: string;
@@ -24,6 +29,13 @@ export interface HudState {
   ghost: { name: string; health: number; own: boolean } | null;
 }
 
+interface Choice {
+  title: string;
+  kind: string;
+  text: string;
+  onPick: () => void;
+}
+
 export interface Panel {
   title: string;
   lines: string[];
@@ -32,6 +44,8 @@ export interface Panel {
   story?: boolean;
   /** Offers the nickname field. */
   name?: boolean;
+  /** Things to pick from, by mouse or number key. */
+  choices?: Choice[];
   button: string;
   onPress: () => void;
   /** A second choice. Escape picks this one when it is there. */
@@ -56,6 +70,7 @@ function showRoll(next: number): void {
 
 let press: (() => void) | null = null;
 let pressOther: (() => void) | null = null;
+let choices: Choice[] = [];
 let openedAt = 0;
 
 export const hud = {
@@ -73,6 +88,10 @@ export const hud = {
     );
     element('hearts').setAttribute('aria-label', `${state.hp} of ${state.maxHp} health`);
     element('weapon').textContent = state.weapon;
+    element('level').textContent = `Level ${state.level}`;
+    element('xp').style.width = `${state.xp * 100}%`;
+    element('picks').hidden = state.picks === 0;
+    element('picks').textContent = state.picks > 1 ? `Q: choose ${state.picks} upgrades` : 'Q: choose an upgrade';
     element('floor').textContent = `Floor ${state.floor}`;
     element('place').textContent = state.place;
     element('kills').textContent = state.kills === 1 ? '1 kill' : `${state.kills} kills`;
@@ -118,7 +137,23 @@ export const hud = {
     );
     showView('panel-main');
     element('panel').classList.toggle('story', panel.story === true);
-    element('journal-open').hidden = element('board-open').hidden = panel.story === true;
+    element('journal-open').hidden = element('board-open').hidden = panel.story === true || panel.choices !== undefined;
+    element('panel').classList.toggle('choosing', panel.choices !== undefined);
+    choices = panel.choices ?? [];
+    element('panel-choices').replaceChildren(
+      ...choices.map((choice, index) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        for (const [name, text] of [['key', String(index + 1)], ['title', choice.title], ['kind', choice.kind], ['text', choice.text]]) {
+          const part = document.createElement('span');
+          part.className = name;
+          part.textContent = text;
+          button.append(part);
+        }
+        button.addEventListener('click', () => pick(index));
+        return button;
+      }),
+    );
     refreshJournalButton();
     element('panel-other').hidden = !panel.other;
     element('panel-other').textContent = panel.other?.button ?? '';
@@ -129,7 +164,7 @@ export const hud = {
     element('panel-button').textContent = panel.button;
     element('panel').hidden = false;
     press = panel.onPress;
-    element('panel-button').focus();
+    (element('panel-choices').querySelector('button') ?? element('panel-button')).focus();
   },
 
   addLine(text: string): void {
@@ -143,15 +178,28 @@ export const hud = {
   },
 
   pressPanel(choice: 'main' | 'other' = 'main'): void {
-    if (performance.now() - openedAt < SETTLE_MS) return;
-    const action = choice === 'other' ? (pressOther ?? press) : press;
-    press = null;
-    pressOther = null;
-    element('panel').hidden = true;
-    element('panel-button').blur();
-    action?.();
+    close(choice === 'other' ? (pressOther ?? press) : press);
   },
 };
+
+function close(action: (() => void) | null): void {
+  if (performance.now() - openedAt < SETTLE_MS) return;
+  press = null;
+  pressOther = null;
+  choices = [];
+  element('panel').hidden = true;
+  (document.activeElement as HTMLElement | null)?.blur();
+  action?.();
+}
+
+function pick(index: number): void {
+  const choice = choices[index];
+  if (choice) close(choice.onPick);
+}
+
+document.addEventListener('keydown', (event) => {
+  if (/^[1-9]$/.test(event.key)) pick(Number(event.key) - 1);
+});
 
 element('panel-button').addEventListener('click', () => hud.pressPanel());
 element('panel-other').addEventListener('click', () => hud.pressPanel('other'));

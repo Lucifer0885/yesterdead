@@ -1,11 +1,13 @@
 import type { Arms } from '../entities/weapons';
 import type { Habits } from './habits';
 import { isArms, isHabits } from './shared';
+import { isUpgrades, type UpgradeId } from './upgrades';
 
 /** Everything needed to bring a dead character back as an enemy. */
 export interface GhostRecord {
   arms: Arms;
   habits: Habits;
+  upgrades: UpgradeId[];
   kills: number;
   killer: string;
   diedAt: number;
@@ -14,10 +16,14 @@ export interface GhostRecord {
 const KEY = 'yesterdead.ghosts.v1';
 
 /** Saved data can be old, damaged or edited, so nothing is taken on trust. */
-function isGhost(value: unknown): value is GhostRecord {
+function readGhost(value: unknown): GhostRecord | null {
   const ghost = value as GhostRecord | null;
-  return !!ghost && isArms(ghost.arms) && isHabits(ghost.habits) && typeof ghost.killer === 'string' &&
+  const sound = !!ghost && isArms(ghost.arms) && isHabits(ghost.habits) && typeof ghost.killer === 'string' &&
     Number.isFinite(ghost.kills) && Number.isFinite(ghost.diedAt);
+  if (!sound) return null;
+  // Ghosts from before there were upgrades have no list.
+  const upgrades = ghost.upgrades ?? [];
+  return isUpgrades(upgrades) ? { ...ghost, upgrades } : null;
 }
 
 /** Keeps the latest ghost for each floor. */
@@ -25,8 +31,7 @@ export class Graveyard {
   constructor(private readonly storage: Pick<Storage, 'getItem' | 'setItem'>) {}
 
   ghostOn(floor: number): GhostRecord | null {
-    const ghost = this.read()[String(floor)];
-    return isGhost(ghost) ? ghost : null;
+    return readGhost(this.read()[String(floor)]);
   }
 
   bury(floor: number, ghost: GhostRecord): void {

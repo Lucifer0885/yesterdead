@@ -3,6 +3,7 @@ import { GhostBrain } from '../logic/ghost-brain';
 import type { Habits } from '../logic/habits';
 import { inSwing } from '../logic/hit';
 import type { SharedGhost } from '../logic/shared';
+import { ghostKnows, timesTaken, type UpgradeId } from '../logic/upgrades';
 import type { Arena } from './actor';
 import { Fighter, type FighterStyle } from './fighter';
 import { type Arms, WEAPONS } from './weapons';
@@ -19,9 +20,10 @@ export class Ghost extends Fighter {
   awake = false;
   private readonly brain: GhostBrain;
 
-  constructor(arena: Arena & Phaser.Scene, x: number, y: number, floor: number, record: { arms: Arms; habits: Habits }, readonly owner: SharedGhost | null) {
+  constructor(arena: Arena & Phaser.Scene, x: number, y: number, floor: number, record: { arms: Arms; habits: Habits; upgrades: UpgradeId[] }, readonly owner: SharedGhost | null) {
+    const upgrades = ghostKnows(record.upgrades, record.arms.id);
     super(arena, x, y, {
-      texture: owner ? 'stranger' : 'ghost', side: 'foe', name: owner ? `${owner.name}’s ghost` : 'Your ghost', maxHp: 14 + floor * 2, arms: record.arms, style: GHOST_STYLE, alpha: 0.85,
+      texture: owner ? 'stranger' : 'ghost', side: 'foe', name: owner ? `${owner.name}’s ghost` : 'Your ghost', maxHp: 14 + floor * 2 + 3 * timesTaken(upgrades, 'heart'), arms: record.arms, upgrades, style: GHOST_STYLE, alpha: 0.85,
     });
     const weapon = WEAPONS[record.arms.id];
     this.brain = new GhostBrain(record.habits, weapon.kind === 'melee' ? weapon.reach : 150);

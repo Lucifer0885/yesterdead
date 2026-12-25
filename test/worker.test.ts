@@ -1,6 +1,6 @@
 // @ts-nocheck -- runs the Worker in Node, where browser, Node and Workers types overlap.
 import { randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { getPlatformProxy } from 'wrangler';
 import { AT_REST, cleanName } from '../src/logic/shared';
@@ -14,7 +14,7 @@ let limited = false;
 beforeAll(async () => {
   proxy = await getPlatformProxy({ persist: false });
   env = { DB: proxy.env.DB, WRITES: { limit: async () => ({ success: !limited }) } };
-  const sql = readFileSync('migrations/0001_runs.sql', 'utf8').replace(/^--.*$/gm, '');
+  const sql = readdirSync('migrations').sort().map((file) => readFileSync(`migrations/${file}`, 'utf8')).join('\n').replace(/^--.*$/gm, '');
   await env.DB.batch(sql.split(';').filter((part) => part.trim()).map((part) => env.DB.prepare(part)));
 }, 30_000);
 afterAll(() => proxy?.dispose());
@@ -26,7 +26,7 @@ beforeEach(async () => {
 const habits = { range: 50, pace: 1, dodge: 0.5, rolls: { toward: 0.2, side: 0.6, away: 0.2 }, strafe: 0.5 };
 const run = (changes = {}) => ({
   id: randomUUID(), player: randomUUID(), name: 'Ada', floor: 2, kills: 20, killer: 'ram', killerGhost: null,
-  arms: { id: 'spear', level: 1 }, habits, seconds: 120, ...changes,
+  arms: { id: 'spear', level: 1 }, upgrades: ['second', 'heart', 'heart'], habits, seconds: 120, ...changes,
 });
 const post = (body, headers = { 'content-type': 'application/json' }) =>
   worker.fetch(new Request('http://game/api/runs', { method: 'POST', headers, body: typeof body === 'string' ? body : JSON.stringify(body) }), env);
@@ -66,6 +66,7 @@ describe('runs', () => {
     const bad = [
       run({ kills: 500 }), run({ floor: 50, seconds: 5 }), run({ kills: 60, seconds: 1 }), run({ floor: 1.5 }), run({ floor: -1 }),
       run({ arms: { id: 'spear', level: 9 } }), run({ arms: { id: 'gun', level: 0 } }), run({ habits: { ...habits, dodge: 7 } }),
+      run({ upgrades: undefined }), run({ upgrades: ['laser'] }), run({ upgrades: ['second', 'second'] }), run({ kills: 1, upgrades: ['second', 'pin'] }),
       run({ id: "x'; DROP TABLE runs" }), run({ player: '' }), run({ killer: '<b>' }), null, [], 'nope',
     ];
     for (const body of bad) expect((await post(body)).status, JSON.stringify(body)).toBe(400);
@@ -88,7 +89,7 @@ describe('ghosts', () => {
     await post(run({ kills: 4 }));
     const ghosts = await get('/api/ghosts?floor=2', me);
     expect(ghosts).toHaveLength(1);
-    expect(ghosts[0]).toMatchObject({ name: 'Bo', arms: { id: 'spear', level: 1 }, habits });
+    expect(ghosts[0]).toMatchObject({ name: 'Bo', arms: { id: 'spear', level: 1 }, upgrades: ['second', 'heart', 'heart'], habits });
     expect(JSON.stringify(ghosts)).not.toContain(other.player);
     expect(JSON.stringify(await get('/api/leaderboard', me))).not.toContain(other.player);
   });

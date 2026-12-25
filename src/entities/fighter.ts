@@ -28,7 +28,7 @@ export const PLAYER_STYLE: FighterStyle = {
 };
 
 export interface FighterOptions {
-  texture: 'player' | 'ghost';
+  texture: 'player' | 'ghost' | 'stranger';
   side: Side;
   name: string;
   maxHp: number;
@@ -223,12 +223,13 @@ export class Fighter extends Actor {
     if (this.phase !== 'windup') return;
     const { weapon, aim, progress } = this;
     const reach = weapon.kind === 'melee' ? weapon.reach + 6 : 150;
+    const colour = this.options.texture === 'stranger' ? 0xd3a6ea : 0x9fe0dc;
     if (weapon.kind === 'melee' && weapon.arc > THRUST_ARC) {
-      g.fillStyle(0x9fe0dc, 0.15 + 0.25 * progress);
+      g.fillStyle(colour, 0.15 + 0.25 * progress);
       g.slice(this.x, this.y, reach * progress, aim - weapon.arc / 2, aim + weapon.arc / 2);
       g.fillPath();
     } else {
-      g.lineStyle(weapon.kind === 'melee' ? 9 : 4, 0x9fe0dc, 0.15 + 0.25 * progress);
+      g.lineStyle(weapon.kind === 'melee' ? 9 : 4, colour, 0.15 + 0.25 * progress);
       g.lineBetween(this.x, this.y, this.x + Math.cos(aim) * reach * progress, this.y + Math.sin(aim) * reach * progress);
     }
   }

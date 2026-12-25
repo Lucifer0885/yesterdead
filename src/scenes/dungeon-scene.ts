@@ -6,22 +6,27 @@ import { Ghost } from '../entities/ghost';
 import { type Arms, armsName, MAX_LEVEL, WEAPON_IDS } from '../entities/weapons';
 import { hud } from '../hud';
 import { centre, type Dungeon, generateDungeon, type Room } from '../logic/dungeon';
-import { type GhostRecord, Graveyard, KILLS_FOR_GHOST } from '../logic/graveyard';
+import { type GhostRecord, Graveyard } from '../logic/graveyard';
+import { KILLS_FOR_GHOST, type SharedGhost } from '../logic/shared';
 import { distanceField, type Grid, lineOfSight } from '../logic/grid';
 import { HabitRecorder } from '../logic/habits';
 import { inSwing } from '../logic/hit';
 import type { Intent } from '../logic/intent';
 import { Rng } from '../logic/rng';
+import { fetchGhosts, hasGhosts, newId, sendRun, takeGhosts } from '../online';
 import { play, type SoundName, toggleMute, unlockSound } from '../sound';
 import { createTextures, TILE, Tiles } from '../textures';
 
 /** What carries over from one floor to the next. */
 interface Run {
+  id: string;
   floor: number;
   hp: number;
   arms: Arms;
   kills: number;
   habits: HabitRecorder;
+  /** Time spent on the floors above. */
+  seconds: number;
 }
 
 interface Projectile {
@@ -49,7 +54,7 @@ const FIGHT_RANGE = 150;
 const DODGE_MS = 400;
 
 const newRun = (): Run => ({
-  floor: 1, hp: MAX_HP, arms: { id: 'sword', level: 0 }, kills: 0, habits: new HabitRecorder(),
+  id: newId(), floor: 1, hp: MAX_HP, arms: { id: 'sword', level: 0 }, kills: 0, habits: new HabitRecorder(), seconds: 0,
 });
 
 const graveyard = new Graveyard({
@@ -59,6 +64,7 @@ const graveyard = new Graveyard({
 });
 
 let introduced = false;
+void fetchGhosts(1);
 
 export class DungeonScene extends Phaser.Scene implements Arena {
   now = 0;
@@ -68,8 +74,9 @@ export class DungeonScene extends Phaser.Scene implements Arena {
   private run!: Run;
   private dungeon!: Dungeon;
   private foes: Foe[] = [];
-  private ghost: Ghost | null = null;
+  private ghosts: Ghost[] = [];
   private ghostRecord: GhostRecord | null = null;
+  private strangers: SharedGhost[] = [];
   private lastRollAt = -Infinity;
   private projectiles: Projectile[] = [];
   private pickups: Pickup[] = [];
@@ -94,8 +101,10 @@ export class DungeonScene extends Phaser.Scene implements Arena {
     this.run = { ...newRun(), ...data };
     this.now = 0;
     this.foes = [];
-    this.ghost = null;
+    this.ghosts = [];
     this.ghostRecord = graveyard.ghostOn(this.run.floor);
+    this.strangers = takeGhosts(this.run.floor).slice(0, this.run.floor < 3 ? 1 : 2);
+    void fetchGhosts(this.run.floor + 1);
     this.lastRollAt = -Infinity;
     this.projectiles = [];
     this.pickups = [];
@@ -124,7 +133,7 @@ export class DungeonScene extends Phaser.Scene implements Arena {
     const exit = this.toWorld(centre(this.dungeon.rooms[this.dungeon.exitRoom]));
     this.stairs = this.add.image(exit.x, exit.y, 'stairs').setDepth(-8);
     this.populate(rng);
-    this.physics.add.collider([this.hero, ...this.foes, ...(this.ghost ? [this.ghost] : [])], walls);
+    this.physics.add.collider([this.hero, ...this.foes, ...this.ghosts], walls);
     this.physics.add.collider(this.foes, this.foes);
 
     this.ground = this.add.graphics().setDepth(-4);
@@ -143,20 +152,31 @@ export class DungeonScene extends Phaser.Scene implements Arena {
         title: 'Yesterdead',
         lines: ['Find the stairs. Get as deep as you can.', 'When you die, your ghost stays behind and fights like you did.'],
         controls: true,
+        name: true,
         button: 'Enter the dungeon',
         onPress: () => {
-          this.resumePlay();
-          this.announceGhost();
+          unlockSound();
+          // Ghosts that arrived while this screen was up need a fresh floor.
+          if (hasGhosts(1)) this.scene.restart(this.run);
+          else {
+            this.resumePlay();
+            this.announceGhosts();
+          }
         },
       });
     } else {
-      this.announceGhost();
+      this.announceGhosts();
     }
   }
 
-  private announceGhost(): void {
-    if (!this.ghostRecord) return;
-    hud.announce(`Your ghost is on this floor, holding your ${armsName(this.ghostRecord.arms).toLowerCase()}.`);
+  private announceGhosts(): void {
+    const lines = this.ghosts.map(({ owner, displayName, arms }) => {
+      const held = armsName(arms).toLowerCase();
+      if (!owner) return `Your ghost is on this floor, holding your ${held}.`;
+      const victims = owner.victims > 0 ? ` Victims: ${owner.victims}.` : '';
+      return `${displayName} is on this floor, holding a ${held}.${victims}`;
+    });
+    if (lines.length > 0) hud.announce(lines.join('\n'));
   }
 
   // --- Setting up a floor -------------------------------------------------
@@ -185,16 +205,20 @@ export class DungeonScene extends Phaser.Scene implements Arena {
   private populate(rng: Rng): void {
     const { rooms, startRoom, exitRoom } = this.dungeon;
     const others = rooms.filter((_, index) => index !== startRoom);
-    // The ghost gets a room to itself, away from the stairs, so the fight is a duel.
-    let ghostRoom: Room | null = null;
-    if (this.ghostRecord) {
-      const choices = others.filter((room) => room !== rooms[exitRoom]);
-      ghostRoom = rng.pick(choices);
-      const spot = this.toWorld(centre(ghostRoom));
-      this.ghost = new Ghost(this, spot.x, spot.y, this.run.floor, this.ghostRecord);
-    }
+    // Each ghost gets a room to itself, away from the stairs, so the fight is a duel.
+    const choices = others.filter((room) => room !== rooms[exitRoom]);
+    const ghostRooms = new Set<Room>();
+    const place = (record: GhostRecord | SharedGhost, owner: SharedGhost | null) => {
+      const room = choices.splice(rng.int(0, choices.length - 1), 1)[0];
+      if (!room) return;
+      ghostRooms.add(room);
+      const spot = this.toWorld(centre(room));
+      this.ghosts.push(new Ghost(this, spot.x, spot.y, this.run.floor, record, owner));
+    };
+    if (this.ghostRecord) place(this.ghostRecord, null);
+    for (const stranger of this.strangers) place(stranger, stranger);
     for (const room of others) {
-      if (room === ghostRoom) continue;
+      if (ghostRooms.has(room)) continue;
       const count = Math.min(7, rng.int(2, 3) + Math.floor(this.run.floor / 2));
       for (let i = 0; i < count; i++) {
         const spot = this.spotIn(room, rng);
@@ -203,7 +227,7 @@ export class DungeonScene extends Phaser.Scene implements Arena {
       }
     }
     // Weapons the player does not have, away from the stairs.
-    const lootRooms = others.filter((room) => room !== rooms[exitRoom] && room !== ghostRoom);
+    const lootRooms = others.filter((room) => room !== rooms[exitRoom] && !ghostRooms.has(room));
     const weapons = WEAPON_IDS.filter((id) => id !== this.run.arms.id);
     for (let i = 0; i < (this.run.floor === 1 ? 2 : 1); i++) {
       const room = lootRooms.splice(rng.int(0, lootRooms.length - 1), 1)[0];
@@ -276,7 +300,7 @@ export class DungeonScene extends Phaser.Scene implements Arena {
 
   private pause(): void {
     if (this.stopped || this.over) return;
-    this.halt({ title: 'Paused', lines: [], controls: true, button: 'Continue', onPress: () => this.resumePlay() });
+    this.halt({ title: 'Paused', lines: [], controls: true, name: true, button: 'Continue', onPress: () => this.resumePlay() });
   }
 
   // --- Every frame --------------------------------------------------------
@@ -299,7 +323,7 @@ export class DungeonScene extends Phaser.Scene implements Arena {
       this.watchHero(intent, this.hero.attacks > attacks, step);
     }
     for (const foe of [...this.foes]) if (foe.alive) foe.think(step);
-    if (this.ghost?.alive) this.ghost.think(step);
+    for (const ghost of [...this.ghosts]) if (ghost.alive) ghost.think(step);
     if (this.over) return;
     this.moveProjectiles(step);
     if (this.over) return;
@@ -307,10 +331,10 @@ export class DungeonScene extends Phaser.Scene implements Arena {
 
     this.ground.clear();
     for (const foe of this.foes) foe.drawWarning(this.ground);
-    this.ghost?.drawWarning(this.ground);
+    for (const ghost of this.ghosts) ghost.drawWarning(this.ground);
     this.trails.clear();
     this.hero.drawTrail(this.trails);
-    this.ghost?.drawTrail(this.trails);
+    for (const ghost of this.ghosts) ghost.drawTrail(this.trails);
     this.darkness.setPosition(this.hero.x, this.hero.y);
     this.refreshHud();
   }
@@ -416,16 +440,24 @@ export class DungeonScene extends Phaser.Scene implements Arena {
     } else if (this.reaches(this.stairs, USE_RANGE)) {
       play('stairs');
       this.scene.restart({
+        id: this.run.id,
         floor: this.run.floor + 1,
         hp: Math.min(MAX_HP, this.hero.hp + 1),
         arms: this.hero.arms,
         kills: this.run.kills,
         habits: this.run.habits,
+        seconds: this.run.seconds + this.now / 1000,
       } satisfies Run);
     }
   }
 
+  private nearestAwakeGhost(): Ghost | undefined {
+    const away = (ghost: Ghost) => Math.hypot(ghost.x - this.hero.x, ghost.y - this.hero.y);
+    return this.ghosts.filter((ghost) => ghost.awake).sort((a, b) => away(a) - away(b))[0];
+  }
+
   private refreshHud(): void {
+    const ghost = this.nearestAwakeGhost();
     const pickup = this.weaponInReach();
     let prompt = '';
     if (pickup && pickup.item !== 'heart') prompt = `E: take the ${armsName(pickup.item).toLowerCase()}`;
@@ -438,14 +470,14 @@ export class DungeonScene extends Phaser.Scene implements Arena {
       kills: this.run.kills,
       rollReady: this.hero.canRoll,
       prompt,
-      ghost: this.ghost?.awake ? this.ghost.hp / this.ghost.maxHp : null,
+      ghost: ghost ? { name: ghost.displayName, health: Math.max(0, ghost.hp / ghost.maxHp), own: !ghost.owner } : null,
     });
   }
 
   // --- Combat, used by the actors -----------------------------------------
 
   private enemiesOf(actor: Actor): Actor[] {
-    if (actor.side === 'player') return [...this.foes, ...(this.ghost ? [this.ghost] : [])].filter((foe) => foe.alive);
+    if (actor.side === 'player') return [...this.foes, ...this.ghosts].filter((foe) => foe.alive);
     return this.hero.alive ? [this.hero] : [];
   }
 
@@ -511,26 +543,30 @@ export class DungeonScene extends Phaser.Scene implements Arena {
     this.shake(0.004);
     this.run.kills++;
     this.foes = this.foes.filter((foe) => foe !== target);
-    if (target === this.ghost) this.layGhostToRest(this.ghost);
+    if (target instanceof Ghost) this.layGhostToRest(target);
     else if (Math.random() < HEART_CHANCE) this.drop('heart', target);
     target.destroy();
   }
 
-  /** Beating your ghost gives back its weapon, one level better, and heals you. */
+  /**
+   * Your own ghost gives its weapon back one level better and heals you fully.
+   * Other people's ghosts give what they carried, and two hearts.
+   */
   private layGhostToRest(ghost: Ghost): void {
-    graveyard.putToRest(this.run.floor);
-    this.ghost = null;
-    const arms = { id: ghost.arms.id, level: Math.min(MAX_LEVEL, ghost.arms.level + 1) };
+    this.ghosts = this.ghosts.filter((other) => other !== ghost);
+    const own = !ghost.owner;
+    if (own) graveyard.putToRest(this.run.floor);
+    const arms = own ? { id: ghost.arms.id, level: Math.min(MAX_LEVEL, ghost.arms.level + 1) } : ghost.arms;
     this.drop(arms, ghost);
-    this.hero.hp = MAX_HP;
+    this.hero.hp = own ? MAX_HP : Math.min(MAX_HP, this.hero.hp + 2);
     play('pickup');
-    hud.announce(`Your ghost is at rest. It left a ${armsName(arms).toLowerCase()}.`);
+    hud.announce(`${ghost.displayName} is at rest. It left a ${armsName(arms).toLowerCase()}.`);
   }
 
   /** Decides what this death leaves behind, and says so. */
   private leaveGhost(killer: Actor): string {
     const { floor, kills, habits } = this.run;
-    if (killer === this.ghost) return 'It is still down there.';
+    if (killer instanceof Ghost && !killer.owner) return 'It is still down there.';
     if (kills < KILLS_FOR_GHOST) return `Get at least ${KILLS_FOR_GHOST} kills to leave a ghost.`;
     const { arms } = this.hero;
     graveyard.bury(floor, {
@@ -542,9 +578,16 @@ export class DungeonScene extends Phaser.Scene implements Arena {
   private die(killer: Actor): void {
     this.over = true;
     const legacy = this.leaveGhost(killer);
+    const { id, floor, kills, habits, seconds } = this.run;
+    const sent = sendRun({
+      id, floor, kills, arms: this.hero.arms, habits: habits.summary(), seconds: seconds + this.now / 1000,
+      killer: killer instanceof Ghost ? 'ghost' : killer.displayName.toLowerCase(),
+      killerGhost: killer instanceof Ghost ? (killer.owner?.id ?? null) : null,
+    });
+    void fetchGhosts(1);
     this.refreshHud();
     this.hero.setVelocity(0, 0).setAngle(90);
-    const culprit = killer === this.ghost ? 'Your own ghost' : `A ${killer.displayName.toLowerCase()}`;
+    const culprit = killer instanceof Ghost ? (killer.owner ? killer.displayName : 'Your own ghost') : `A ${killer.displayName.toLowerCase()}`;
     this.time.delayedCall(700, () => {
       this.halt({
         title: 'You died',
@@ -558,6 +601,9 @@ export class DungeonScene extends Phaser.Scene implements Arena {
           unlockSound();
           this.scene.restart(newRun());
         },
+      });
+      void sent.then((result) => {
+        if (result && this.over && this.run.id === id) hud.addLine(`Your best run is number ${result.rank} of ${result.players}.`);
       });
     });
   }

@@ -1,0 +1,11 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "yesterdead",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-12-01",
+  "send_metrics": false,
+  "assets": { "not_found_handling": "none" },
+  // There is no database_id yet: this only exists locally until the game is deployed.
+  "d1_databases": [{ "binding": "DB", "database_name": "yesterdead", "migrations_dir": "migrations" }],
+  "ratelimits": [{ "name": "WRITES", "namespace_id": "1001", "simple": { "limit": 20, "period": 60 } }]
+}

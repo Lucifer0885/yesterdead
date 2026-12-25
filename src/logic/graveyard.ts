@@ -1,5 +1,6 @@
-import { type Arms, MAX_LEVEL, WEAPON_IDS } from '../entities/weapons';
+import type { Arms } from '../entities/weapons';
 import type { Habits } from './habits';
+import { isArms, isHabits } from './shared';
 
 /** Everything needed to bring a dead character back as an enemy. */
 export interface GhostRecord {
@@ -10,27 +11,13 @@ export interface GhostRecord {
   diedAt: number;
 }
 
-/** Shorter runs leave no ghost, so dying on purpose is not worth it. */
-export const KILLS_FOR_GHOST = 5;
-
 const KEY = 'yesterdead.ghosts.v1';
-
-const isNumber = (value: unknown, min: number, max: number): value is number =>
-  typeof value === 'number' && value >= min && value <= max;
 
 /** Saved data can be old, damaged or edited, so nothing is taken on trust. */
 function isGhost(value: unknown): value is GhostRecord {
   const ghost = value as GhostRecord | null;
-  const habits = ghost?.habits;
-  return (
-    !!ghost && !!habits && !!habits.rolls && !!ghost.arms &&
-    WEAPON_IDS.includes(ghost.arms.id) &&
-    Number.isInteger(ghost.arms.level) && isNumber(ghost.arms.level, 0, MAX_LEVEL) &&
-    isNumber(habits.range, 0, 1000) && isNumber(habits.pace, 0, 100) &&
-    isNumber(habits.dodge, 0, 1) && isNumber(habits.strafe, 0, 1) &&
-    isNumber(habits.rolls.toward, 0, 1) && isNumber(habits.rolls.side, 0, 1) && isNumber(habits.rolls.away, 0, 1) &&
-    isNumber(ghost.kills, 0, 1e6) && typeof ghost.killer === 'string' && isNumber(ghost.diedAt, 0, 1e15)
-  );
+  return !!ghost && isArms(ghost.arms) && isHabits(ghost.habits) && typeof ghost.killer === 'string' &&
+    Number.isFinite(ghost.kills) && Number.isFinite(ghost.diedAt);
 }
 
 /** Keeps the latest ghost for each floor. */

@@ -5,9 +5,11 @@
   --brass: #f0b541;
   --stone: #9c8ea8;
   --ghost: #9fe0dc;
+  --stranger: #d3a6ea;
 }
 
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 
 html, body {
   height: 100%;
@@ -38,10 +40,11 @@ html, body {
 #prompt { position: absolute; left: 0; right: 0; bottom: 14%; text-align: center; font-size: 24px; }
 
 #ghost { position: absolute; top: 20px; left: 50%; width: min(300px, 34vw); transform: translateX(-50%); text-align: center; color: var(--ghost); }
-#ghost[hidden] { display: none; }
+#ghost.stranger { color: var(--stranger); }
+#ghost.stranger #ghost-health { background: var(--stranger); }
 #ghost-bar { height: 10px; margin-top: 4px; background: #3a2f48; }
 #ghost-health { height: 100%; background: var(--ghost); }
-#announce { position: absolute; top: 20%; left: 24px; right: 24px; opacity: 0; text-align: center; font-size: 26px; color: var(--ghost); }
+#announce { position: absolute; top: 20%; left: 24px; right: 24px; opacity: 0; text-align: center; white-space: pre-line; font-size: 26px; color: var(--ghost); }
 
 #hurt {
   position: fixed;
@@ -51,16 +54,14 @@ html, body {
   background: radial-gradient(transparent 45%, var(--cloak));
 }
 
-#panel { position: fixed; inset: 0; display: grid; place-items: center; padding: 24px; overflow: auto; background: rgb(14 9 24 / 0.78); }
-#panel[hidden], #controls[hidden] { display: none; }
-#panel-body { width: min(440px, 100%); }
+#panel { position: fixed; inset: 0; display: grid; place-items: safe center; padding: 24px; overflow: auto; background: rgb(14 9 24 / 0.78); }
+#panel-body { width: min(480px, 100%); }
 #panel h1 { margin: 0 0 8px; font-size: clamp(44px, 9vw, 72px); font-weight: 600; line-height: 1; }
 #panel-lines p { margin: 0 0 4px; }
 #controls { display: grid; grid-template-columns: max-content 1fr; gap: 4px 20px; margin: 24px 0 0; }
 #controls dt { color: var(--brass); }
 #controls dd { margin: 0; }
 #panel button {
-  margin-top: 28px;
   padding: 10px 22px 12px;
   border: 0;
   background: var(--cloak);
@@ -70,6 +71,32 @@ html, body {
   cursor: pointer;
 }
 #panel button:hover { background: #bf4d39; }
+#panel button.quiet { background: #3a2f48; }
+#panel button.quiet:hover { background: #4a3d5c; }
+.buttons { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 28px; }
+
+#name-field { margin-top: 20px; }
+#name-field label { display: block; margin-bottom: 4px; }
+#name-field input {
+  width: 100%;
+  padding: 8px 12px 10px;
+  border: 0;
+  border-bottom: 3px solid var(--stone);
+  background: #1f182c;
+  color: var(--bone);
+  font: inherit;
+}
+#name-field input::placeholder { color: var(--stone); }
+#name-field input:focus { outline: none; border-color: var(--brass); }
+#name-hint { margin: 4px 0 0; color: var(--stone); font-size: 17px; }
+
+#board h2 { margin: 0 0 16px; font-size: 40px; font-weight: 600; line-height: 1; }
+#board-note { margin: 0; }
+#board-table { width: 100%; border-collapse: collapse; }
+#board-table th { color: var(--stone); font-weight: 400; text-align: left; }
+#board-table th, #board-table td { padding: 5px 10px 5px 0; }
+#board-table td:nth-child(2) { overflow-wrap: anywhere; }
+#board-table .you { color: var(--brass); }
 #panel button:focus-visible { outline: 3px solid var(--bone); outline-offset: 3px; }
 
 @media (prefers-reduced-motion: reduce) {

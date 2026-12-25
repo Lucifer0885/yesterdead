@@ -1,28 +1,29 @@
 import type * as Phaser from 'phaser';
 import { GhostBrain } from '../logic/ghost-brain';
-import type { GhostRecord } from '../logic/graveyard';
 import { nextStep } from '../logic/grid';
+import type { Habits } from '../logic/habits';
 import { inSwing } from '../logic/hit';
+import type { SharedGhost } from '../logic/shared';
 import { TILE } from '../textures';
 import type { Arena } from './actor';
 import { Fighter, type FighterStyle } from './fighter';
-import { WEAPONS } from './weapons';
+import { type Arms, WEAPONS } from './weapons';
 
 /** Same moves as the player, but slowed enough to be read and answered. */
 const GHOST_STYLE: FighterStyle = {
   speed: 0.8, extraWindup: 290, commitMs: 150, recovery: 1.6, rollCooldown: 1000, safeAfterHit: 120,
 };
 const NOTICE_RANGE = 150;
-/** Left alone this long, it comes looking for you. */
+/** Left alone this long, your own ghost comes looking for you. */
 const RESTLESS_MS = 40_000;
 
 export class Ghost extends Fighter {
   awake = false;
   private readonly brain: GhostBrain;
 
-  constructor(arena: Arena & Phaser.Scene, x: number, y: number, floor: number, record: GhostRecord) {
+  constructor(arena: Arena & Phaser.Scene, x: number, y: number, floor: number, record: { arms: Arms; habits: Habits }, readonly owner: SharedGhost | null) {
     super(arena, x, y, {
-      texture: 'ghost', side: 'foe', name: 'Ghost', maxHp: 14 + floor * 2, arms: record.arms, style: GHOST_STYLE, alpha: 0.85,
+      texture: owner ? 'stranger' : 'ghost', side: 'foe', name: owner ? `${owner.name}’s ghost` : 'Your ghost', maxHp: 14 + floor * 2, arms: record.arms, style: GHOST_STYLE, alpha: 0.85,
     });
     const weapon = WEAPONS[record.arms.id];
     this.brain = new GhostBrain(record.habits, weapon.kind === 'melee' ? weapon.reach : 150);
@@ -37,7 +38,7 @@ export class Ghost extends Fighter {
     const toHero = Math.atan2(dy, dx);
     const sees = arena.canSee(this, hero);
     if (!this.awake) {
-      if ((sees && distance < NOTICE_RANGE) || this.hp < this.maxHp || arena.now > RESTLESS_MS) this.awake = true;
+      if ((sees && distance < NOTICE_RANGE) || this.hp < this.maxHp || (!this.owner && arena.now > RESTLESS_MS)) this.awake = true;
       this.act({ moveX: 0, moveY: 0, aim: this.aim, attack: false, roll: false }, deltaMs);
       return;
     }

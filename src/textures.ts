@@ -112,9 +112,12 @@ function context(scene: Phaser.Scene, key: string, width: number, height: number
 /** The player's own shape, drained of colour. */
 const GHOST_PALETTE: Record<string, string> = { ...PALETTE, h: '#9fe0dc', C: '#5fa9b0', b: '#f2fffb', k: '#23505c' };
 
+/** Other players' ghosts. */
+const STRANGER_PALETTE: Record<string, string> = { ...PALETTE, h: '#d3a6ea', C: '#8f62b0', b: '#fdf3ff', k: '#3e2356' };
+
 export function createTextures(scene: Phaser.Scene): void {
-  for (const [key, rows] of Object.entries({ ...SPRITES, ghost: SPRITES.player })) {
-    const palette = key === 'ghost' ? GHOST_PALETTE : PALETTE;
+  for (const [key, rows] of Object.entries({ ...SPRITES, ghost: SPRITES.player, stranger: SPRITES.player })) {
+    const palette = key === 'ghost' ? GHOST_PALETTE : key === 'stranger' ? STRANGER_PALETTE : PALETTE;
     const width = rows[0].length;
     const { texture, ctx } = context(scene, key, width, rows.length);
     rows.forEach((row, y) => {

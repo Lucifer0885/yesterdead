@@ -1,3 +1,6 @@
+import { closeBoard } from './board';
+import { nickname } from './online';
+
 /** Text and hearts sit in HTML above the canvas, so they stay sharp at any zoom. */
 function element<T extends HTMLElement = HTMLElement>(id: string): T {
   const found = document.getElementById(id);
@@ -13,14 +16,16 @@ export interface HudState {
   kills: number;
   rollReady: boolean;
   prompt: string;
-  /** Health left on a ghost that is awake, 0 to 1. */
-  ghost: number | null;
+  /** The nearest ghost that is awake, with its health from 0 to 1. */
+  ghost: { name: string; health: number; own: boolean } | null;
 }
 
 export interface Panel {
   title: string;
   lines: string[];
   controls?: boolean;
+  /** Offers the nickname field. */
+  name?: boolean;
   button: string;
   onPress: () => void;
 }
@@ -47,7 +52,11 @@ export const hud = {
     element('kills').textContent = state.kills === 1 ? '1 kill' : `${state.kills} kills`;
     element('prompt').textContent = state.prompt;
     element('ghost').hidden = state.ghost === null;
-    element('ghost-health').style.width = `${(state.ghost ?? 0) * 100}%`;
+    if (state.ghost) {
+      element('ghost').classList.toggle('stranger', !state.ghost.own);
+      element('ghost-name').textContent = state.ghost.name;
+      element('ghost-health').style.width = `${state.ghost.health * 100}%`;
+    }
   },
 
   /** A line that fades by itself. */
@@ -71,11 +80,19 @@ export const hud = {
         return p;
       }),
     );
+    closeBoard();
     element('controls').hidden = !panel.controls;
+    element('name-field').hidden = !panel.name;
     element('panel-button').textContent = panel.button;
     element('panel').hidden = false;
     press = panel.onPress;
     element('panel-button').focus();
+  },
+
+  addLine(text: string): void {
+    const p = document.createElement('p');
+    p.textContent = text;
+    element('panel-lines').append(p);
   },
 
   get panelOpen(): boolean {
@@ -92,3 +109,13 @@ export const hud = {
 };
 
 element('panel-button').addEventListener('click', () => hud.pressPanel());
+
+const nameInput = element<HTMLInputElement>('name');
+nameInput.value = nickname.get();
+nameInput.addEventListener('input', () => nickname.set(nameInput.value));
+nameInput.addEventListener('keydown', (event) => {
+  // Letters typed here must not also steer the game.
+  event.stopPropagation();
+  if (event.key === 'Enter') hud.pressPanel();
+  if (event.key === 'Escape') nameInput.blur();
+});

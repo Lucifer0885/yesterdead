@@ -47,3 +47,19 @@ export const WEAPONS = {
 
 export type WeaponId = keyof typeof WEAPONS;
 export const WEAPON_IDS = Object.keys(WEAPONS) as WeaponId[];
+
+/** A weapon as somebody carries it. Levels are won by beating ghosts. */
+export interface Arms {
+  id: WeaponId;
+  level: number;
+}
+
+export const MAX_LEVEL = 3;
+
+export function armsName({ id, level }: Arms): string {
+  return level > 0 ? `${WEAPONS[id].name} +${level}` : WEAPONS[id].name;
+}
+
+export function damageAt({ id, level }: Arms): number {
+  return WEAPONS[id].damage * (1 + 0.25 * level);
+}

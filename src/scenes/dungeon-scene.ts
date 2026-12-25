@@ -1,12 +1,16 @@
 import * as Phaser from 'phaser';
 import type { Actor, Arena, Shot, Swing } from '../entities/actor';
-import { Fighter } from '../entities/fighter';
+import { Fighter, PLAYER_STYLE } from '../entities/fighter';
 import { Foe, type FoeKind } from '../entities/foe';
-import { WEAPON_IDS, WEAPONS, type WeaponId } from '../entities/weapons';
+import { Ghost } from '../entities/ghost';
+import { type Arms, armsName, MAX_LEVEL, WEAPON_IDS } from '../entities/weapons';
 import { hud } from '../hud';
 import { centre, type Dungeon, generateDungeon, type Room } from '../logic/dungeon';
+import { type GhostRecord, Graveyard, KILLS_FOR_GHOST } from '../logic/graveyard';
 import { distanceField, type Grid, lineOfSight } from '../logic/grid';
+import { HabitRecorder } from '../logic/habits';
 import { inSwing } from '../logic/hit';
+import type { Intent } from '../logic/intent';
 import { Rng } from '../logic/rng';
 import { play, type SoundName, toggleMute, unlockSound } from '../sound';
 import { createTextures, TILE, Tiles } from '../textures';
@@ -15,8 +19,9 @@ import { createTextures, TILE, Tiles } from '../textures';
 interface Run {
   floor: number;
   hp: number;
-  weapon: WeaponId;
+  arms: Arms;
   kills: number;
+  habits: HabitRecorder;
 }
 
 interface Projectile {
@@ -28,7 +33,7 @@ interface Projectile {
 
 interface Pickup {
   image: Phaser.GameObjects.Image;
-  item: WeaponId | 'heart';
+  item: Arms | 'heart';
 }
 
 const MAX_HP = 6;
@@ -38,7 +43,20 @@ const USE_RANGE = 20;
 const BUFFER_MS = 140;
 const WORLD_VIEW = { width: 330, height: 210 };
 
-const newRun = (): Run => ({ floor: 1, hp: MAX_HP, weapon: 'sword', kills: 0 });
+/** An enemy this close counts as being in a fight. */
+const FIGHT_RANGE = 150;
+/** A roll this recent counts as dodging an attack. */
+const DODGE_MS = 400;
+
+const newRun = (): Run => ({
+  floor: 1, hp: MAX_HP, arms: { id: 'sword', level: 0 }, kills: 0, habits: new HabitRecorder(),
+});
+
+const graveyard = new Graveyard({
+  // Looked up on use: just touching localStorage throws in some private modes.
+  getItem: (key) => localStorage.getItem(key),
+  setItem: (key, value) => localStorage.setItem(key, value),
+});
 
 let introduced = false;
 
@@ -50,6 +68,9 @@ export class DungeonScene extends Phaser.Scene implements Arena {
   private run!: Run;
   private dungeon!: Dungeon;
   private foes: Foe[] = [];
+  private ghost: Ghost | null = null;
+  private ghostRecord: GhostRecord | null = null;
+  private lastRollAt = -Infinity;
   private projectiles: Projectile[] = [];
   private pickups: Pickup[] = [];
   private stairs!: Phaser.GameObjects.Image;
@@ -73,6 +94,9 @@ export class DungeonScene extends Phaser.Scene implements Arena {
     this.run = { ...newRun(), ...data };
     this.now = 0;
     this.foes = [];
+    this.ghost = null;
+    this.ghostRecord = graveyard.ghostOn(this.run.floor);
+    this.lastRollAt = -Infinity;
     this.projectiles = [];
     this.pickups = [];
     this.hitStopMs = 0;
@@ -91,14 +115,16 @@ export class DungeonScene extends Phaser.Scene implements Arena {
     const walls = this.buildMap(rng);
 
     const start = this.toWorld(centre(this.dungeon.rooms[this.dungeon.startRoom]));
-    this.hero = new Fighter(this, start.x, start.y, 'player', 'You', MAX_HP, this.run.weapon);
+    this.hero = new Fighter(this, start.x, start.y, {
+      texture: 'player', side: 'player', name: 'You', maxHp: MAX_HP, arms: this.run.arms, style: PLAYER_STYLE, alpha: 1,
+    });
     this.hero.hp = this.run.hp;
     this.updatePath();
 
     const exit = this.toWorld(centre(this.dungeon.rooms[this.dungeon.exitRoom]));
     this.stairs = this.add.image(exit.x, exit.y, 'stairs').setDepth(-8);
     this.populate(rng);
-    this.physics.add.collider([this.hero, ...this.foes], walls);
+    this.physics.add.collider([this.hero, ...this.foes, ...(this.ghost ? [this.ghost] : [])], walls);
     this.physics.add.collider(this.foes, this.foes);
 
     this.ground = this.add.graphics().setDepth(-4);
@@ -115,12 +141,22 @@ export class DungeonScene extends Phaser.Scene implements Arena {
       introduced = true;
       this.halt({
         title: 'Yesterdead',
-        lines: ['Find the stairs. Get as deep as you can.'],
+        lines: ['Find the stairs. Get as deep as you can.', 'When you die, your ghost stays behind and fights like you did.'],
         controls: true,
         button: 'Enter the dungeon',
-        onPress: () => this.resumePlay(),
+        onPress: () => {
+          this.resumePlay();
+          this.announceGhost();
+        },
       });
+    } else {
+      this.announceGhost();
     }
+  }
+
+  private announceGhost(): void {
+    if (!this.ghostRecord) return;
+    hud.announce(`Your ghost is on this floor, holding your ${armsName(this.ghostRecord.arms).toLowerCase()}.`);
   }
 
   // --- Setting up a floor -------------------------------------------------
@@ -149,7 +185,16 @@ export class DungeonScene extends Phaser.Scene implements Arena {
   private populate(rng: Rng): void {
     const { rooms, startRoom, exitRoom } = this.dungeon;
     const others = rooms.filter((_, index) => index !== startRoom);
+    // The ghost gets a room to itself, away from the stairs, so the fight is a duel.
+    let ghostRoom: Room | null = null;
+    if (this.ghostRecord) {
+      const choices = others.filter((room) => room !== rooms[exitRoom]);
+      ghostRoom = rng.pick(choices);
+      const spot = this.toWorld(centre(ghostRoom));
+      this.ghost = new Ghost(this, spot.x, spot.y, this.run.floor, this.ghostRecord);
+    }
     for (const room of others) {
+      if (room === ghostRoom) continue;
       const count = Math.min(7, rng.int(2, 3) + Math.floor(this.run.floor / 2));
       for (let i = 0; i < count; i++) {
         const spot = this.spotIn(room, rng);
@@ -158,12 +203,12 @@ export class DungeonScene extends Phaser.Scene implements Arena {
       }
     }
     // Weapons the player does not have, away from the stairs.
-    const lootRooms = others.filter((room) => room !== rooms[exitRoom]);
-    const weapons = WEAPON_IDS.filter((id) => id !== this.run.weapon);
+    const lootRooms = others.filter((room) => room !== rooms[exitRoom] && room !== ghostRoom);
+    const weapons = WEAPON_IDS.filter((id) => id !== this.run.arms.id);
     for (let i = 0; i < (this.run.floor === 1 ? 2 : 1); i++) {
       const room = lootRooms.splice(rng.int(0, lootRooms.length - 1), 1)[0];
       const weapon = weapons.splice(rng.int(0, weapons.length - 1), 1)[0];
-      if (room && weapon) this.drop(weapon, this.toWorld(centre(room)));
+      if (room && weapon) this.drop({ id: weapon, level: 0 }, this.toWorld(centre(room)));
     }
   }
 
@@ -172,8 +217,9 @@ export class DungeonScene extends Phaser.Scene implements Arena {
   }
 
   private drop(item: Pickup['item'], at: { x: number; y: number }): void {
-    const image = this.add.image(at.x, at.y, item).setDepth(-3);
+    const image = this.add.image(at.x, at.y, item === 'heart' ? item : item.id).setDepth(-3);
     if (item !== 'heart') image.setAngle(-45);
+    if (item !== 'heart' && item.level > 0) image.setTint(0x9fe0dc);
     this.pickups.push({ image, item });
   }
 
@@ -247,22 +293,55 @@ export class DungeonScene extends Phaser.Scene implements Arena {
 
     if (this.hero.alive) {
       this.updatePath();
-      this.hero.act(this.readIntent(), step);
+      const intent = this.readIntent();
+      const attacks = this.hero.attacks;
+      this.hero.act(intent, step);
+      this.watchHero(intent, this.hero.attacks > attacks, step);
     }
     for (const foe of [...this.foes]) if (foe.alive) foe.think(step);
-    this.moveProjectiles(step);
-    this.collectHearts();
+    if (this.ghost?.alive) this.ghost.think(step);
     if (this.over) return;
+    this.moveProjectiles(step);
+    if (this.over) return;
+    this.collectHearts();
 
     this.ground.clear();
     for (const foe of this.foes) foe.drawWarning(this.ground);
+    this.ghost?.drawWarning(this.ground);
     this.trails.clear();
     this.hero.drawTrail(this.trails);
+    this.ghost?.drawTrail(this.trails);
     this.darkness.setPosition(this.hero.x, this.hero.y);
     this.refreshHud();
   }
 
-  private readIntent() {
+  /** Notes how the player fights, for the ghost they may leave behind. */
+  private watchHero(intent: Intent, attacked: boolean, step: number): void {
+    const { hero } = this;
+    let nearest: Actor | null = null;
+    let distance = FIGHT_RANGE;
+    for (const enemy of this.enemiesOf(hero)) {
+      const away = Math.hypot(enemy.x - hero.x, enemy.y - hero.y);
+      if (away < distance && this.canSee(hero, enemy)) {
+        nearest = enemy;
+        distance = away;
+      }
+    }
+    if (intent.roll) this.lastRollAt = this.now;
+    if (!nearest) return;
+    const toEnemy = Math.atan2(nearest.y - hero.y, nearest.x - hero.x);
+    const heading = intent.moveX || intent.moveY ? Math.atan2(intent.moveY, intent.moveX) : null;
+    this.run.habits.fight(step, distance, toEnemy, heading);
+    if (attacked) this.run.habits.attack();
+    if (intent.roll) this.run.habits.roll(heading ?? intent.aim, toEnemy);
+  }
+
+  threatened(by: Actor): void {
+    if (Math.hypot(by.x - this.hero.x, by.y - this.hero.y) > 120) return;
+    this.run.habits.threat(this.now - this.lastRollAt < DODGE_MS);
+  }
+
+  private readIntent(): Intent {
     const { W, A, S, D, UP, LEFT, DOWN, RIGHT } = this.keys;
     const pointer = this.input.activePointer;
     const target = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
@@ -327,19 +406,21 @@ export class DungeonScene extends Phaser.Scene implements Arena {
     if (!this.hero.alive) return;
     const pickup = this.weaponInReach();
     if (pickup && pickup.item !== 'heart') {
-      const old = this.hero.weaponId;
+      const old = this.hero.arms;
       this.pickups.splice(this.pickups.indexOf(pickup), 1);
       this.drop(old, pickup.image);
       pickup.image.destroy();
       this.hero.equip(pickup.item);
+      if (old.id !== pickup.item.id) this.run.habits.changedWeapon();
       play('pickup');
     } else if (this.reaches(this.stairs, USE_RANGE)) {
       play('stairs');
       this.scene.restart({
         floor: this.run.floor + 1,
         hp: Math.min(MAX_HP, this.hero.hp + 1),
-        weapon: this.hero.weaponId,
+        arms: this.hero.arms,
         kills: this.run.kills,
+        habits: this.run.habits,
       } satisfies Run);
     }
   }
@@ -347,23 +428,24 @@ export class DungeonScene extends Phaser.Scene implements Arena {
   private refreshHud(): void {
     const pickup = this.weaponInReach();
     let prompt = '';
-    if (pickup && pickup.item !== 'heart') prompt = `E: take the ${WEAPONS[pickup.item].name.toLowerCase()}`;
+    if (pickup && pickup.item !== 'heart') prompt = `E: take the ${armsName(pickup.item).toLowerCase()}`;
     else if (this.reaches(this.stairs, USE_RANGE)) prompt = 'E: go down';
     hud.update({
       hp: Math.max(0, this.hero.hp),
       maxHp: MAX_HP,
-      weapon: this.hero.weapon.name,
+      weapon: armsName(this.hero.arms),
       floor: this.run.floor,
       kills: this.run.kills,
       rollReady: this.hero.canRoll,
       prompt,
+      ghost: this.ghost?.awake ? this.ghost.hp / this.ghost.maxHp : null,
     });
   }
 
   // --- Combat, used by the actors -----------------------------------------
 
   private enemiesOf(actor: Actor): Actor[] {
-    if (actor.side === 'player') return this.foes.filter((foe) => foe.alive);
+    if (actor.side === 'player') return [...this.foes, ...(this.ghost ? [this.ghost] : [])].filter((foe) => foe.alive);
     return this.hero.alive ? [this.hero] : [];
   }
 
@@ -429,21 +511,47 @@ export class DungeonScene extends Phaser.Scene implements Arena {
     this.shake(0.004);
     this.run.kills++;
     this.foes = this.foes.filter((foe) => foe !== target);
-    if (Math.random() < HEART_CHANCE) this.drop('heart', target);
+    if (target === this.ghost) this.layGhostToRest(this.ghost);
+    else if (Math.random() < HEART_CHANCE) this.drop('heart', target);
     target.destroy();
+  }
+
+  /** Beating your ghost gives back its weapon, one level better, and heals you. */
+  private layGhostToRest(ghost: Ghost): void {
+    graveyard.putToRest(this.run.floor);
+    this.ghost = null;
+    const arms = { id: ghost.arms.id, level: Math.min(MAX_LEVEL, ghost.arms.level + 1) };
+    this.drop(arms, ghost);
+    this.hero.hp = MAX_HP;
+    play('pickup');
+    hud.announce(`Your ghost is at rest. It left a ${armsName(arms).toLowerCase()}.`);
+  }
+
+  /** Decides what this death leaves behind, and says so. */
+  private leaveGhost(killer: Actor): string {
+    const { floor, kills, habits } = this.run;
+    if (killer === this.ghost) return 'It is still down there.';
+    if (kills < KILLS_FOR_GHOST) return `Get at least ${KILLS_FOR_GHOST} kills to leave a ghost.`;
+    const { arms } = this.hero;
+    graveyard.bury(floor, {
+      arms, kills, habits: habits.summary(), killer: killer.displayName.toLowerCase(), diedAt: Date.now(),
+    });
+    return `Your ghost now waits on floor ${floor} with your ${armsName(arms).toLowerCase()}.`;
   }
 
   private die(killer: Actor): void {
     this.over = true;
+    const legacy = this.leaveGhost(killer);
     this.refreshHud();
     this.hero.setVelocity(0, 0).setAngle(90);
-    const article = /^[aeiou]/i.test(killer.displayName) ? 'An' : 'A';
+    const culprit = killer === this.ghost ? 'Your own ghost' : `A ${killer.displayName.toLowerCase()}`;
     this.time.delayedCall(700, () => {
       this.halt({
         title: 'You died',
         lines: [
-          `${article} ${killer.displayName.toLowerCase()} got you on floor ${this.run.floor}.`,
+          `${culprit} got you on floor ${this.run.floor}.`,
           this.run.kills === 1 ? 'You took 1 down with you.' : `You took ${this.run.kills} down with you.`,
+          legacy,
         ],
         button: 'Try again',
         onPress: () => {

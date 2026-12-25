@@ -109,15 +109,19 @@ function context(scene: Phaser.Scene, key: string, width: number, height: number
   return { texture, ctx: texture.getContext() };
 }
 
+/** The player's own shape, drained of colour. */
+const GHOST_PALETTE: Record<string, string> = { ...PALETTE, h: '#9fe0dc', C: '#5fa9b0', b: '#f2fffb', k: '#23505c' };
+
 export function createTextures(scene: Phaser.Scene): void {
-  for (const [key, rows] of Object.entries(SPRITES)) {
+  for (const [key, rows] of Object.entries({ ...SPRITES, ghost: SPRITES.player })) {
+    const palette = key === 'ghost' ? GHOST_PALETTE : PALETTE;
     const width = rows[0].length;
     const { texture, ctx } = context(scene, key, width, rows.length);
     rows.forEach((row, y) => {
       if (row.length !== width) throw new Error(`Sprite ${key}, row ${y}: ${row.length} wide, expected ${width}`);
       [...row].forEach((char, x) => {
         if (char === '.') return;
-        ctx.fillStyle = PALETTE[char];
+        ctx.fillStyle = palette[char];
         ctx.fillRect(x, y, 1, 1);
       });
     });

@@ -135,6 +135,7 @@ export class Foe extends Actor {
   private release(): void {
     this.struck.clear();
     this.enter('attack', this.stats.attack);
+    if (this.kind !== 'spitter') this.arena.threatened(this);
     if (this.kind === 'spitter') {
       this.arena.shoot(this, { texture: 'spit', angle: this.aim, speed: 125, damage: 1, knockback: 130 });
       this.arena.sfx('shoot');

@@ -13,6 +13,8 @@ export interface HudState {
   kills: number;
   rollReady: boolean;
   prompt: string;
+  /** Health left on a ghost that is awake, 0 to 1. */
+  ghost: number | null;
 }
 
 export interface Panel {
@@ -44,6 +46,16 @@ export const hud = {
     element('floor').textContent = `Floor ${state.floor}`;
     element('kills').textContent = state.kills === 1 ? '1 kill' : `${state.kills} kills`;
     element('prompt').textContent = state.prompt;
+    element('ghost').hidden = state.ghost === null;
+    element('ghost-health').style.width = `${(state.ghost ?? 0) * 100}%`;
+  },
+
+  /** A line that fades by itself. */
+  announce(text: string): void {
+    const line = element('announce');
+    line.textContent = text;
+    line.getAnimations().forEach((animation) => animation.cancel());
+    line.animate([{ opacity: 0 }, { opacity: 1, offset: 0.08 }, { opacity: 1, offset: 0.85 }, { opacity: 0 }], 5000);
   },
 
   hurt(): void {

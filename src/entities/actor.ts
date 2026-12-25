@@ -1,6 +1,7 @@
 import * as Phaser from 'phaser';
 import type { Grid } from '../logic/grid';
 import type { SoundName } from '../sound';
+import type { Fighter } from './fighter';
 
 export type Side = 'player' | 'foe';
 
@@ -25,7 +26,7 @@ export interface Arena {
   /** Game time in ms. It stops during pauses and hit-stop. */
   readonly now: number;
   readonly grid: Grid;
-  readonly hero: Actor;
+  readonly hero: Fighter;
   /** Steps from each tile to the hero. */
   readonly pathToHero: Int16Array;
   canSee(from: Actor, to: Actor): boolean;
@@ -34,6 +35,8 @@ export interface Arena {
   shoot(attacker: Actor, shot: Shot): void;
   sfx(name: SoundName): void;
   shake(strength: number): void;
+  /** A foe's close attack was just let loose. */
+  threatened(by: Actor): void;
 }
 
 /** Anything that can move, be hit and die. */

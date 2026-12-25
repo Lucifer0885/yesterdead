@@ -1,29 +1,48 @@
 import type * as Phaser from 'phaser';
+import type { Intent } from '../logic/intent';
 import { Actor, type Arena, type Side } from './actor';
-import { WEAPONS, type Weapon, type WeaponId } from './weapons';
-
-/** What a fighter wants to do this frame, from the keyboard or from an AI. */
-export interface Intent {
-  moveX: number;
-  moveY: number;
-  aim: number;
-  attack: boolean;
-  roll: boolean;
-}
+import { type Arms, damageAt, WEAPONS, type Weapon } from './weapons';
 
 type Phase = 'free' | 'windup' | 'strike' | 'recovery' | 'roll';
 
 const WALK_SPEED = 94;
 const ROLL_SPEED = 235;
 const ROLL_MS = 250;
-const ROLL_COOLDOWN_MS = 520;
-const HURT_SAFE_MS = 800;
 const THRUST_ARC = 0.8;
 
-/** A weapon-wielding, rolling character. Ghosts will use this class too. */
+/** Timing that differs between the player and a ghost. */
+export interface FighterStyle {
+  /** Share of normal walking speed. */
+  speed: number;
+  extraWindup: number;
+  /** Aim locks this long before the blow lands. */
+  commitMs: number;
+  /** Multiplies the weapon's recovery. */
+  recovery: number;
+  rollCooldown: number;
+  safeAfterHit: number;
+}
+
+export const PLAYER_STYLE: FighterStyle = {
+  speed: 1, extraWindup: 0, commitMs: 0, recovery: 1, rollCooldown: 520, safeAfterHit: 800,
+};
+
+export interface FighterOptions {
+  texture: 'player' | 'ghost';
+  side: Side;
+  name: string;
+  maxHp: number;
+  arms: Arms;
+  style: FighterStyle;
+  alpha: number;
+}
+
+/** A weapon-wielding, rolling character: the player, or a ghost of one. */
 export class Fighter extends Actor {
-  weaponId: WeaponId;
+  arms: Arms;
   aim = 0;
+  /** Attacks started so far. */
+  attacks = 0;
   private phase: Phase = 'free';
   private phaseStart = 0;
   private phaseEnd = 0;
@@ -37,32 +56,46 @@ export class Fighter extends Actor {
     arena: Arena & Phaser.Scene,
     x: number,
     y: number,
-    side: Side,
-    name: string,
-    maxHp: number,
-    weaponId: WeaponId,
+    private readonly options: FighterOptions,
   ) {
-    super(arena, x, y, 'player', side, name, maxHp, 5);
-    this.weaponId = weaponId;
-    this.held = arena.add.image(x, y, weaponId).setOrigin(0, 0.5);
+    super(arena, x, y, options.texture, options.side, options.name, options.maxHp, 5);
+    this.arms = options.arms;
+    this.held = arena.add.image(x, y, this.arms.id).setOrigin(0, 0.5);
   }
 
   get weapon(): Weapon {
-    return WEAPONS[this.weaponId];
+    return WEAPONS[this.arms.id];
   }
 
   get canRoll(): boolean {
     return this.phase !== 'roll' && this.arena.now >= this.rollReadyAt;
   }
 
-  equip(id: WeaponId): void {
-    this.weaponId = id;
-    this.held.setTexture(id);
+  get isFree(): boolean {
+    return this.phase === 'free';
+  }
+
+  /** Time until a blow in progress lands, or null when not attacking. */
+  get msToHit(): number | null {
+    if (this.phase === 'strike') return 0;
+    return this.phase === 'windup' ? Math.max(0, this.phaseEnd - this.arena.now) : null;
+  }
+
+  /** The hero has hearts, not hit points, so blows against them count in hearts. */
+  private get blow(): number {
+    if (this.side === 'player') return damageAt(this.arms);
+    return this.arms.id === 'hammer' ? 2 : 1;
+  }
+
+  equip(arms: Arms): void {
+    this.arms = arms;
+    this.held.setTexture(arms.id);
     this.enter('free', 0);
   }
 
   act(intent: Intent, deltaMs: number): void {
     const now = this.arena.now;
+    const { style } = this.options;
     const length = Math.hypot(intent.moveX, intent.moveY);
     const mx = length > 0 ? intent.moveX / length : 0;
     const my = length > 0 ? intent.moveY / length : 0;
@@ -71,17 +104,20 @@ export class Fighter extends Actor {
     if (intent.roll && this.canRoll) {
       this.rollAngle = length > 0 ? Math.atan2(my, mx) : intent.aim;
       this.enter('roll', ROLL_MS);
-      this.rollReadyAt = now + ROLL_COOLDOWN_MS;
+      this.rollReadyAt = now + this.options.style.rollCooldown;
       this.safeUntil = Math.max(this.safeUntil, now + ROLL_MS);
       this.arena.sfx('roll');
     }
     if (this.phase !== 'free' && now >= this.phaseEnd) this.advance();
-    if (this.phase === 'free' && intent.attack) this.enter('windup', this.weapon.windup);
+    if (this.phase === 'free' && intent.attack) {
+      this.enter('windup', this.weapon.windup + style.extraWindup);
+      this.attacks++;
+    }
     // Aim locks once the blow is on its way.
-    if (this.phase === 'free' || this.phase === 'windup') this.aim = intent.aim;
+    if (this.phase === 'free' || (this.phase === 'windup' && now <= this.phaseEnd - style.commitMs)) this.aim = intent.aim;
 
-    let vx = mx * WALK_SPEED;
-    let vy = my * WALK_SPEED;
+    let vx = mx * WALK_SPEED * style.speed;
+    let vy = my * WALK_SPEED * style.speed;
     if (this.phase === 'roll') {
       vx = Math.cos(this.rollAngle) * ROLL_SPEED;
       vy = Math.sin(this.rollAngle) * ROLL_SPEED;
@@ -94,7 +130,7 @@ export class Fighter extends Actor {
       }
     }
     if (this.phase === 'strike' && this.weapon.kind === 'melee') {
-      this.arena.swing(this, { ...this.weapon, aim: this.aim }, this.struck);
+      this.arena.swing(this, { ...this.weapon, damage: this.blow, aim: this.aim }, this.struck);
     }
     this.drive(vx, vy, deltaMs);
     this.pose(length > 0);
@@ -110,19 +146,20 @@ export class Fighter extends Actor {
     const weapon = this.weapon;
     if (this.phase === 'windup') {
       this.enter('strike', weapon.strike);
+      if (this.side === 'foe') this.arena.threatened(this);
       this.struck.clear();
       this.swingSide *= -1;
       if (weapon.kind === 'ranged') {
         this.arena.shoot(this, {
           texture: 'arrow', angle: this.aim, speed: weapon.shotSpeed,
-          damage: weapon.damage, knockback: weapon.knockback,
+          damage: this.blow, knockback: weapon.knockback,
         });
         this.arena.sfx('shoot');
       } else {
         this.arena.sfx('swing');
       }
     } else if (this.phase === 'strike') {
-      this.enter('recovery', weapon.recovery);
+      this.enter('recovery', weapon.recovery * this.options.style.recovery);
     } else {
       this.enter('free', 0);
     }
@@ -137,7 +174,7 @@ export class Fighter extends Actor {
     this.setFlipX(Math.cos(this.aim) < 0);
     if (this.phase === 'roll') this.angle = this.progress * 360 * (Math.cos(this.rollAngle) < 0 ? -1 : 1);
     else this.angle = walking ? Math.sin(now / 60) * 5 : 0;
-    this.setAlpha(now < this.safeUntil && this.phase !== 'roll' && Math.floor(now / 70) % 2 ? 0.35 : 1);
+    this.setAlpha(now < this.safeUntil && this.phase !== 'roll' && Math.floor(now / 70) % 2 ? 0.35 : this.options.alpha);
 
     let turn = 0;
     let distance = 4;
@@ -181,8 +218,23 @@ export class Fighter extends Actor {
     }
   }
 
+  /** Shows where a ghost's coming attack will land. */
+  drawWarning(g: Phaser.GameObjects.Graphics): void {
+    if (this.phase !== 'windup') return;
+    const { weapon, aim, progress } = this;
+    const reach = weapon.kind === 'melee' ? weapon.reach + 6 : 150;
+    if (weapon.kind === 'melee' && weapon.arc > THRUST_ARC) {
+      g.fillStyle(0x9fe0dc, 0.15 + 0.25 * progress);
+      g.slice(this.x, this.y, reach * progress, aim - weapon.arc / 2, aim + weapon.arc / 2);
+      g.fillPath();
+    } else {
+      g.lineStyle(weapon.kind === 'melee' ? 9 : 4, 0x9fe0dc, 0.15 + 0.25 * progress);
+      g.lineBetween(this.x, this.y, this.x + Math.cos(aim) * reach * progress, this.y + Math.sin(aim) * reach * progress);
+    }
+  }
+
   onHurt(): void {
-    this.safeUntil = this.arena.now + HURT_SAFE_MS;
+    this.safeUntil = this.arena.now + this.options.style.safeAfterHit;
   }
 
   override destroy(fromScene?: boolean): void {

@@ -3,25 +3,28 @@ import { centre, generateDungeon } from '../src/logic/dungeon';
 import { distanceField, Grid, lineOfSight, nextStep } from '../src/logic/grid';
 import { angleBetween, inSwing } from '../src/logic/hit';
 import { Rng } from '../src/logic/rng';
+import { THEMES } from '../src/themes';
 
 describe('dungeon', () => {
-  it('connects every room and separates start from exit, over many seeds', () => {
+  it.each(THEMES)('connects everything in $name, over many seeds', ({ layout }) => {
     for (let seed = 0; seed < 300; seed++) {
-      const { grid, rooms, startRoom, exitRoom } = generateDungeon(new Rng(seed));
-      expect(rooms.length, `seed ${seed}`).toBeGreaterThanOrEqual(5);
+      const { grid, rooms, startRoom, exitRoom } = generateDungeon(new Rng(seed), layout);
+      expect(rooms.length, `seed ${seed}`).toBeGreaterThanOrEqual(6);
       expect(exitRoom, `seed ${seed}`).not.toBe(startRoom);
+      expect(rooms.every((room) => grid.isOpen(centre(room).x, centre(room).y)), `seed ${seed}`).toBe(true);
       const field = distanceField(grid, centre(rooms[startRoom]));
-      for (let y = 0; y < grid.height; y++) {
-        for (let x = 0; x < grid.width; x++) {
-          if (grid.isOpen(x, y)) expect(field[y * grid.width + x], `seed ${seed} at ${x},${y}`).toBeGreaterThanOrEqual(0);
-        }
-      }
+      let cutOff = 0;
+      field.forEach((distance, index) => {
+        if (distance < 0 && grid.isOpen(index % grid.width, Math.floor(index / grid.width))) cutOff++;
+      });
+      expect(cutOff, `seed ${seed}`).toBe(0);
     }
   });
 
   it('is the same for the same seed', () => {
-    expect(generateDungeon(new Rng(7))).toEqual(generateDungeon(new Rng(7)));
-    expect(generateDungeon(new Rng(7))).not.toEqual(generateDungeon(new Rng(8)));
+    const { layout } = THEMES[2];
+    expect(generateDungeon(new Rng(7), layout)).toEqual(generateDungeon(new Rng(7), layout));
+    expect(generateDungeon(new Rng(7), layout)).not.toEqual(generateDungeon(new Rng(8), layout));
   });
 });
 

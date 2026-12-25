@@ -1,6 +1,7 @@
 import * as Phaser from 'phaser';
-import type { Grid } from '../logic/grid';
+import { type Grid, lineOfSight, nextStep } from '../logic/grid';
 import type { SoundName } from '../sound';
+import { TILE } from '../tiles';
 import type { Fighter } from './fighter';
 
 export type Side = 'player' | 'foe';
@@ -83,6 +84,22 @@ export abstract class Actor extends Phaser.Physics.Arcade.Sprite {
       this.flashUntil = 0;
       this.clearTint().setTintMode(Phaser.TintModes.MULTIPLY);
     }
+  }
+
+  /** Which way to walk to reach the hero: straight if the whole body fits, else along the path. */
+  protected wayToHero(): number {
+    const { grid, hero, pathToHero } = this.arena;
+    const straight = Math.atan2(hero.y - this.y, hero.x - this.x);
+    const sideX = Math.sin(straight) * (this.radius + 1);
+    const sideY = -Math.cos(straight) * (this.radius + 1);
+    const fits = [1, -1].every((side) =>
+      lineOfSight(grid, TILE, this.x + sideX * side, this.y + sideY * side, hero.x, hero.y));
+    if (fits) return straight;
+    const at = { x: Math.floor(this.x / TILE), y: Math.floor(this.y / TILE) };
+    // Caught on a corner: back to the middle of the tile, then on.
+    const next = this.body.blocked.none ? nextStep(grid, pathToHero, at) : at;
+    if (!next) return straight;
+    return Math.atan2((next.y + 0.5) * TILE - this.y, (next.x + 0.5) * TILE - this.x);
   }
 
   push(angle: number, speed: number): void {

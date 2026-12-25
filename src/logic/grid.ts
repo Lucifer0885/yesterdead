@@ -24,6 +24,10 @@ export class Grid {
     if (x < 1 || y < 1 || x >= this.width - 1 || y >= this.height - 1) return;
     this.open[y * this.width + x] = 1;
   }
+
+  fill(x: number, y: number): void {
+    this.open[y * this.width + x] = 0;
+  }
 }
 
 const NEIGHBOURS = [

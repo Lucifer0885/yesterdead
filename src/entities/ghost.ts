@@ -1,10 +1,8 @@
 import type * as Phaser from 'phaser';
 import { GhostBrain } from '../logic/ghost-brain';
-import { nextStep } from '../logic/grid';
 import type { Habits } from '../logic/habits';
 import { inSwing } from '../logic/hit';
 import type { SharedGhost } from '../logic/shared';
-import { TILE } from '../textures';
 import type { Arena } from './actor';
 import { Fighter, type FighterStyle } from './fighter';
 import { type Arms, WEAPONS } from './weapons';
@@ -42,12 +40,9 @@ export class Ghost extends Fighter {
       this.act({ moveX: 0, moveY: 0, aim: this.aim, attack: false, roll: false }, deltaMs);
       return;
     }
-    const at = { x: Math.floor(this.x / TILE), y: Math.floor(this.y / TILE) };
-    const step = sees ? null : nextStep(arena.grid, arena.pathToHero, at);
-    const path = step ? Math.atan2((step.y + 0.5) * TILE - this.y, (step.x + 0.5) * TILE - this.x) : toHero;
     this.act(
       this.brain.decide({
-        now: arena.now, distance, toHero, path, sees,
+        now: arena.now, distance, toHero, path: this.wayToHero(), sees,
         threatened: sees && this.isTargetOf(hero, -dx, -dy, distance),
         threatMs: hero.msToHit ?? 0,
         canRoll: this.canRoll, canAttack: this.isFree, blocked: !this.body.blocked.none,

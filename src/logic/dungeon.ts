@@ -8,6 +8,17 @@ export interface Room {
   h: number;
 }
 
+/** What makes one place's rooms different from another's. */
+export interface Layout {
+  /** Smallest and largest size, in tiles. */
+  roomWidth: [number, number];
+  roomHeight: [number, number];
+  /** Chance of a pillar at each spot of a regular pattern. */
+  pillars: number;
+  /** How uneven the room edges are, 0 to 1. */
+  ragged: number;
+}
+
 export interface Dungeon {
   grid: Grid;
   rooms: Room[];
@@ -17,6 +28,7 @@ export interface Dungeon {
 }
 
 const SIZE = 52;
+const MIN_ROOMS = 6;
 
 export function centre(room: Room): Point {
   return { x: room.x + Math.floor(room.w / 2), y: room.y + Math.floor(room.h / 2) };
@@ -39,16 +51,52 @@ function carveCorridor(grid: Grid, from: Point, to: Point, horizontalFirst: bool
   }
 }
 
-export function generateDungeon(rng: Rng): Dungeon {
-  const grid = new Grid(SIZE, SIZE);
+function placeRooms(rng: Rng, layout: Layout): Room[] {
   const rooms: Room[] = [];
   const wanted = rng.int(7, 9);
   for (let attempt = 0; attempt < 400 && rooms.length < wanted; attempt++) {
-    const w = rng.int(8, 13);
-    const h = rng.int(7, 11);
+    const w = rng.int(...layout.roomWidth);
+    const h = rng.int(...layout.roomHeight);
     const room = { x: rng.int(2, SIZE - w - 3), y: rng.int(2, SIZE - h - 3), w, h };
     if (!rooms.some((other) => overlaps(room, other))) rooms.push(room);
   }
+  return rooms;
+}
+
+/** Eats into the walls around a room. This only ever adds space, so nothing gets cut off. */
+function roughenEdges(grid: Grid, room: Room, ragged: number, rng: Rng): void {
+  const nibble = (x: number, y: number, dx: number, dy: number) => {
+    for (let depth = 1; depth <= 2 && rng.chance(ragged); depth++) grid.carve(x + dx * depth, y + dy * depth);
+  };
+  for (let x = room.x; x < room.x + room.w; x++) {
+    nibble(x, room.y, 0, -1);
+    nibble(x, room.y + room.h - 1, 0, 1);
+  }
+  for (let y = room.y; y < room.y + room.h; y++) {
+    nibble(room.x, y, -1, 0);
+    nibble(room.x + room.w - 1, y, 1, 0);
+  }
+}
+
+function addPillars(grid: Grid, room: Room, chance: number, rng: Rng): void {
+  const middle = centre(room);
+  for (let y = room.y + 2; y < room.y + room.h - 2; y += 3) {
+    for (let x = room.x + 2; x < room.x + room.w - 2; x += 3) {
+      // The centre is kept clear for stairs, loot and ghosts.
+      if (Math.abs(x - middle.x) < 2 && Math.abs(y - middle.y) < 2) continue;
+      // Open all around, so a pillar can never block a way through.
+      let free = true;
+      for (let oy = -1; oy <= 1; oy++) for (let ox = -1; ox <= 1; ox++) free &&= grid.isOpen(x + ox, y + oy);
+      if (free && rng.chance(chance)) grid.fill(x, y);
+    }
+  }
+}
+
+export function generateDungeon(rng: Rng, layout: Layout): Dungeon {
+  const grid = new Grid(SIZE, SIZE);
+  // Big rooms sometimes land so that few others fit. Then the floor starts over.
+  let rooms = placeRooms(rng, layout);
+  while (rooms.length < MIN_ROOMS) rooms = placeRooms(rng, layout);
 
   for (const room of rooms) {
     for (let y = room.y; y < room.y + room.h; y++) for (let x = room.x; x < room.x + room.w; x++) grid.carve(x, y);
@@ -74,6 +122,11 @@ export function generateDungeon(rng: Rng): Dungeon {
   }
   // One extra link makes a loop, which gives an escape route.
   carveCorridor(grid, centre(rooms[0]), centre(rooms[rooms.length - 1]), rng.chance(0.5));
+
+  for (const room of rooms) {
+    roughenEdges(grid, room, layout.ragged, rng);
+    addPillars(grid, room, layout.pillars, rng);
+  }
 
   const startRoom = 0;
   const start = centre(rooms[startRoom]);

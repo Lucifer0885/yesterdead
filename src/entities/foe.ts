@@ -1,7 +1,5 @@
 import type * as Phaser from 'phaser';
-import { nextStep } from '../logic/grid';
 import { angleBetween } from '../logic/hit';
-import { TILE } from '../textures';
 import { Actor, type Arena } from './actor';
 
 export type FoeKind = 'husk' | 'spitter' | 'ram';
@@ -76,7 +74,7 @@ export class Foe extends Actor {
           go(toHero + Math.PI - 0.9 * this.strafe, stats.speed);
           if (!this.body.blocked.none) this.strafe *= -1;
         } else {
-          go(sees ? toHero : this.pathAngle(toHero), stats.speed);
+          go(this.wayToHero(), stats.speed);
         }
         break;
 
@@ -123,13 +121,6 @@ export class Foe extends Actor {
   private wake(): void {
     // A short random delay keeps a group from attacking in step.
     this.enter('hunt', 250 + Math.random() * 500);
-  }
-
-  private pathAngle(fallback: number): number {
-    const at = { x: Math.floor(this.x / TILE), y: Math.floor(this.y / TILE) };
-    const step = nextStep(this.arena.grid, this.arena.pathToHero, at);
-    if (!step) return fallback;
-    return Math.atan2((step.y + 0.5) * TILE - this.y, (step.x + 0.5) * TILE - this.x);
   }
 
   private release(): void {

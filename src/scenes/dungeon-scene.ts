@@ -15,7 +15,9 @@ import type { Intent } from '../logic/intent';
 import { Rng } from '../logic/rng';
 import { fetchGhosts, hasGhosts, newId, sendRun, takeGhosts } from '../online';
 import { play, type SoundName, toggleMute, unlockSound } from '../sound';
-import { createTextures, TILE, Tiles } from '../textures';
+import { createTextures } from '../textures';
+import { type Theme, themeFor } from '../themes';
+import { createPlace, TILE, Tiles } from '../tiles';
 
 /** What carries over from one floor to the next. */
 interface Run {
@@ -63,6 +65,8 @@ const graveyard = new Graveyard({
   setItem: (key, value) => localStorage.setItem(key, value),
 });
 
+const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
+
 let introduced = false;
 void fetchGhosts(1);
 
@@ -72,6 +76,7 @@ export class DungeonScene extends Phaser.Scene implements Arena {
   hero!: Fighter;
   pathToHero!: Int16Array;
   private run!: Run;
+  private theme!: Theme;
   private dungeon!: Dungeon;
   private foes: Foe[] = [];
   private ghosts: Ghost[] = [];
@@ -99,6 +104,7 @@ export class DungeonScene extends Phaser.Scene implements Arena {
 
   init(data: Partial<Run>): void {
     this.run = { ...newRun(), ...data };
+    this.theme = themeFor(this.run.floor);
     this.now = 0;
     this.foes = [];
     this.ghosts = [];
@@ -119,9 +125,10 @@ export class DungeonScene extends Phaser.Scene implements Arena {
   create(): void {
     if (!this.textures.exists('player')) createTextures(this);
     const rng = new Rng(Math.floor(Math.random() * 2 ** 32));
-    this.dungeon = generateDungeon(rng);
+    this.dungeon = generateDungeon(rng, this.theme.layout);
     this.grid = this.dungeon.grid;
-    const walls = this.buildMap(rng);
+    const place = createPlace(this, this.theme);
+    const walls = this.buildMap(rng, place.tiles);
 
     const start = this.toWorld(centre(this.dungeon.rooms[this.dungeon.startRoom]));
     this.hero = new Fighter(this, start.x, start.y, {
@@ -131,7 +138,7 @@ export class DungeonScene extends Phaser.Scene implements Arena {
     this.updatePath();
 
     const exit = this.toWorld(centre(this.dungeon.rooms[this.dungeon.exitRoom]));
-    this.stairs = this.add.image(exit.x, exit.y, 'stairs').setDepth(-8);
+    this.stairs = this.add.image(exit.x, exit.y, place.stairs).setDepth(-8);
     this.populate(rng);
     this.physics.add.collider([this.hero, ...this.foes, ...this.ghosts], walls);
     this.physics.add.collider(this.foes, this.foes);
@@ -141,7 +148,8 @@ export class DungeonScene extends Phaser.Scene implements Arena {
     this.specks = this.add.particles(0, 0, 'speck', {
       speed: { min: 30, max: 130 }, lifespan: { min: 150, max: 420 }, scale: { start: 1, end: 0 }, emitting: false,
     }).setDepth(5001);
-    this.darkness = this.add.image(start.x, start.y, 'dark').setDepth(9000);
+    this.darkness = this.add.image(start.x, start.y, 'dark').setDepth(9000).setTint(this.theme.night);
+    this.addDrift();
 
     this.setUpInput();
     this.setUpCamera();
@@ -160,23 +168,25 @@ export class DungeonScene extends Phaser.Scene implements Arena {
           if (hasGhosts(1)) this.scene.restart(this.run);
           else {
             this.resumePlay();
-            this.announceGhosts();
+            this.announceArrival();
           }
         },
       });
     } else {
-      this.announceGhosts();
+      this.announceArrival();
     }
   }
 
-  private announceGhosts(): void {
+  private announceArrival(): void {
+    hud.arrive(this.theme.name);
     const lines = this.ghosts.map(({ owner, displayName, arms }) => {
       const held = armsName(arms).toLowerCase();
       if (!owner) return `Your ghost is on this floor, holding your ${held}.`;
       const victims = owner.victims > 0 ? ` Victims: ${owner.victims}.` : '';
       return `${displayName} is on this floor, holding a ${held}.${victims}`;
     });
-    if (lines.length > 0) hud.announce(lines.join('\n'));
+    // Sent even when empty, so a message from the last floor does not linger.
+    hud.announce(lines.join('\n'));
   }
 
   // --- Setting up a floor -------------------------------------------------
@@ -185,21 +195,40 @@ export class DungeonScene extends Phaser.Scene implements Arena {
     return { x: (tile.x + 0.5) * TILE, y: (tile.y + 0.5) * TILE };
   }
 
-  private buildMap(rng: Rng): Phaser.Tilemaps.TilemapLayer {
+  private buildMap(rng: Rng, sheet: string): Phaser.Tilemaps.TilemapLayer {
     const { grid } = this;
     const data = Array.from({ length: grid.height }, (_, y) =>
       Array.from({ length: grid.width }, (_, x) => {
-        if (grid.isOpen(x, y)) return rng.chance(0.8) ? Tiles.floor[0] : rng.pick(Tiles.floor);
-        return grid.isOpen(x, y + 1) ? Tiles.wallFace : Tiles.wallTop;
+        if (!grid.isOpen(x, y)) {
+          if (!grid.isOpen(x, y + 1)) return Tiles.wallTop;
+          return Tiles.wallFace[rng.chance(0.25) ? 1 : 0];
+        }
+        if (rng.chance(0.05)) return rng.pick(Tiles.detail);
+        return rng.chance(0.8) ? Tiles.floor[0] : rng.pick(Tiles.floor);
       }),
     );
     const map = this.make.tilemap({ data, tileWidth: TILE, tileHeight: TILE });
-    const tiles = map.addTilesetImage('tiles');
+    const tiles = map.addTilesetImage(sheet);
     const layer = tiles && map.createLayer(0, tiles, 0, 0);
     if (!layer) throw new Error('Could not build the tilemap');
     layer.setDepth(-10);
-    map.setCollision([Tiles.wallTop, Tiles.wallFace]);
+    map.setCollision([Tiles.wallTop, ...Tiles.wallFace]);
     return layer as Phaser.Tilemaps.TilemapLayer;
+  }
+
+  /** Dust, bubbles, fireflies, sparks or snow around the player. With reduced motion they only fade in place. */
+  private addDrift(): void {
+    const { colour, alpha, speedX, speedY, everyMs } = this.theme.drift;
+    const pace = calm.matches ? 0 : 1;
+    // Following, rather than moving the emitter, leaves specks where they are as the player walks.
+    const drift = this.add.particles(0, 0, 'speck', {
+      // A zone, because a plain x and y range is ignored while following.
+      emitZone: new Phaser.GameObjects.Particles.Zones.RandomZone(new Phaser.Geom.Rectangle(-260, -170, 520, 340)),
+      speedX: { min: speedX[0] * pace, max: speedX[1] * pace }, speedY: { min: speedY[0] * pace, max: speedY[1] * pace },
+      lifespan: 4500, frequency: everyMs, scale: { min: 0.5, max: 1 }, tint: colour,
+      alpha: { onEmit: () => 0, onUpdate: (_particle, _key, t) => alpha * Math.sin(Math.PI * t) },
+    }).setDepth(8000);
+    drift.startFollow(this.hero).fastForward(4500);
   }
 
   private populate(rng: Rng): void {
@@ -237,7 +266,11 @@ export class DungeonScene extends Phaser.Scene implements Arena {
   }
 
   private spotIn(room: Room, rng: Rng): { x: number; y: number } {
-    return this.toWorld({ x: rng.int(room.x + 1, room.x + room.w - 2), y: rng.int(room.y + 1, room.y + room.h - 2) });
+    for (let attempt = 0; attempt < 50; attempt++) {
+      const spot = { x: rng.int(room.x + 1, room.x + room.w - 2), y: rng.int(room.y + 1, room.y + room.h - 2) };
+      if (this.grid.isOpen(spot.x, spot.y)) return this.toWorld(spot);
+    }
+    return this.toWorld(centre(room));
   }
 
   private drop(item: Pickup['item'], at: { x: number; y: number }): void {
@@ -274,6 +307,7 @@ export class DungeonScene extends Phaser.Scene implements Arena {
   }
 
   private setUpCamera(): void {
+    this.cameras.main.setBackgroundColor(this.theme.wallTop).fadeIn(350, 0, 0, 0);
     this.cameras.main.startFollow(this.hero, true, 0.14, 0.14);
     this.fitCamera();
     this.scale.on(Phaser.Scale.Events.RESIZE, this.fitCamera, this);
@@ -467,8 +501,9 @@ export class DungeonScene extends Phaser.Scene implements Arena {
       maxHp: MAX_HP,
       weapon: armsName(this.hero.arms),
       floor: this.run.floor,
+      place: this.theme.name,
       kills: this.run.kills,
-      rollReady: this.hero.canRoll,
+      rollCharge: this.hero.rollCharge,
       prompt,
       ghost: ghost ? { name: ghost.displayName, health: Math.max(0, ghost.hp / ghost.maxHp), own: !ghost.owner } : null,
     });
@@ -509,7 +544,7 @@ export class DungeonScene extends Phaser.Scene implements Arena {
   }
 
   shake(strength: number): void {
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (calm.matches) return;
     this.cameras.main.shake(120, strength);
   }
 

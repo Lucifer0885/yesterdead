@@ -87,6 +87,12 @@ export class Fighter extends Actor {
     return this.arms.id === 'hammer' ? 2 : 1;
   }
 
+  /** How far the roll has recovered: 0 just used, 1 ready. */
+  get rollCharge(): number {
+    const left = this.rollReadyAt - this.arena.now;
+    return Math.min(1, Math.max(0, 1 - left / this.options.style.rollCooldown));
+  }
+
   equip(arms: Arms): void {
     this.arms = arms;
     this.held.setTexture(arms.id);

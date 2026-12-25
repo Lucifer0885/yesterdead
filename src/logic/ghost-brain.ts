@@ -5,7 +5,7 @@ import type { Intent } from './intent';
 export interface GhostView {
   now: number;
   distance: number;
-  /** Direction to the hero, and the way to walk when a wall is between. */
+  /** Direction to the hero, and the way to walk to get there. */
   toHero: number;
   path: number;
   sees: boolean;
@@ -65,7 +65,7 @@ export class GhostBrain {
 
     if (view.now >= this.nextAttackAt) {
       if (view.distance > this.reach) {
-        go(view.toHero);
+        go(view.path);
       } else if (view.canAttack) {
         intent.attack = true;
         this.nextAttackAt = view.now + clamp(1000 / Math.max(0.1, this.habits.pace), 600, 1700) * (0.75 + this.random() * 0.5);

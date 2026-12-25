@@ -1,5 +1,6 @@
 /** Talks to the server. The game must stay playable when any of this fails. */
 import { cleanName, isArms, isHabits, isId, type Leaderboard, type RunReport, type RunResult, type SharedGhost } from './logic/shared';
+import type { Mode } from './logic/modes';
 import { isUpgrades } from './logic/upgrades';
 
 const PLAYER_KEY = 'yesterdead.player';
@@ -63,18 +64,17 @@ async function call<T>(path: string, body?: unknown): Promise<T | null> {
 }
 
 /** Fetched one floor ahead, so going down never waits for the network. */
-const waiting = new Map<number, SharedGhost[]>();
+const waiting = new Map<string, SharedGhost[]>();
 
-export async function fetchGhosts(floor: number): Promise<void> {
-  const ghosts = await call<SharedGhost[]>(`/api/ghosts?floor=${floor}`);
-  if (Array.isArray(ghosts)) waiting.set(floor, ghosts.filter((ghost) => isId(ghost.id) && isArms(ghost.arms) && isUpgrades(ghost.upgrades) && isHabits(ghost.habits)));
+export async function fetchGhosts(mode: Mode, floor: number, known: number): Promise<void> {
+  const ghosts = await call<SharedGhost[]>(`/api/ghosts?mode=${mode}&floor=${floor}&known=${known}`);
+  if (Array.isArray(ghosts)) waiting.set(`${mode} ${floor}`, ghosts.filter((ghost) => isId(ghost.id) && isArms(ghost.arms) && isUpgrades(ghost.upgrades) && isHabits(ghost.habits)));
 }
 
-export const hasGhosts = (floor: number): boolean => (waiting.get(floor)?.length ?? 0) > 0;
-
-export function takeGhosts(floor: number): SharedGhost[] {
-  const ghosts = waiting.get(floor) ?? [];
-  waiting.delete(floor);
+export function takeGhosts(mode: Mode, floor: number): SharedGhost[] {
+  const key = `${mode} ${floor}`;
+  const ghosts = waiting.get(key) ?? [];
+  waiting.delete(key);
   return ghosts;
 }
 

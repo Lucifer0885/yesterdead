@@ -46,10 +46,12 @@ export interface Panel {
   name?: boolean;
   /** Things to pick from, by mouse or number key. */
   choices?: Choice[];
-  button: string;
-  onPress: () => void;
-  /** A second choice. Escape picks this one when it is there. */
-  other?: { button: string; onPress: () => void };
+  /** The title screen: a wider layout, with the menu buttons even next to choices. */
+  start?: boolean;
+  button?: string;
+  onPress?: () => void;
+  /** A second choice. Escape picks this one when it is there, unless it is marked to be pressed on purpose. */
+  other?: { button: string; onPress: () => void; deliberate?: boolean };
 }
 
 /** A panel can open mid-fight, so clicks and keys meant for the fight must not close it. */
@@ -70,6 +72,7 @@ function showRoll(next: number): void {
 
 let press: (() => void) | null = null;
 let pressOther: (() => void) | null = null;
+let pressEscape: (() => void) | null = null;
 let choices: Choice[] = [];
 let openedAt = 0;
 
@@ -137,8 +140,9 @@ export const hud = {
     );
     showView('panel-main');
     element('panel').classList.toggle('story', panel.story === true);
-    element('journal-open').hidden = element('board-open').hidden = panel.story === true || panel.choices !== undefined;
-    element('panel').classList.toggle('choosing', panel.choices !== undefined);
+    element('journal-open').hidden = element('board-open').hidden = panel.story === true || (panel.choices !== undefined && !panel.start);
+    element('panel').classList.toggle('start', panel.start === true);
+    element('panel').classList.toggle('choosing', panel.choices !== undefined && !panel.start);
     choices = panel.choices ?? [];
     element('panel-choices').replaceChildren(
       ...choices.map((choice, index) => {
@@ -158,12 +162,14 @@ export const hud = {
     element('panel-other').hidden = !panel.other;
     element('panel-other').textContent = panel.other?.button ?? '';
     pressOther = panel.other?.onPress ?? null;
+    pressEscape = (panel.other?.deliberate ? null : pressOther) ?? panel.onPress ?? null;
     openedAt = performance.now();
     element('controls').hidden = !panel.controls;
     element('name-field').hidden = !panel.name;
-    element('panel-button').textContent = panel.button;
+    element('panel-button').hidden = panel.button === undefined;
+    element('panel-button').textContent = panel.button ?? '';
     element('panel').hidden = false;
-    press = panel.onPress;
+    press = panel.onPress ?? null;
     (element('panel-choices').querySelector('button') ?? element('panel-button')).focus();
   },
 
@@ -174,22 +180,22 @@ export const hud = {
   },
 
   get panelOpen(): boolean {
-    return press !== null;
+    return !element('panel').hidden;
   },
 
-  pressPanel(choice: 'main' | 'other' = 'main'): void {
-    close(choice === 'other' ? (pressOther ?? press) : press);
+  pressPanel(choice: 'main' | 'other' | 'escape' = 'main'): void {
+    const action = { main: press, other: pressOther, escape: pressEscape }[choice];
+    if (action) close(action);
   },
 };
 
-function close(action: (() => void) | null): void {
+function close(action: () => void): void {
   if (performance.now() - openedAt < SETTLE_MS) return;
-  press = null;
-  pressOther = null;
+  press = pressOther = pressEscape = null;
   choices = [];
   element('panel').hidden = true;
   (document.activeElement as HTMLElement | null)?.blur();
-  action?.();
+  action();
 }
 
 function pick(index: number): void {
@@ -198,7 +204,7 @@ function pick(index: number): void {
 }
 
 document.addEventListener('keydown', (event) => {
-  if (/^[1-9]$/.test(event.key)) pick(Number(event.key) - 1);
+  if (/^[1-9]$/.test(event.key) && !element('panel-main').hidden) pick(Number(event.key) - 1);
 });
 
 element('panel-button').addEventListener('click', () => hud.pressPanel());
@@ -210,6 +216,6 @@ nameInput.addEventListener('input', () => nickname.set(nameInput.value));
 nameInput.addEventListener('keydown', (event) => {
   // Letters typed here must not also steer the game.
   event.stopPropagation();
-  if (event.key === 'Enter') hud.pressPanel();
+  if (event.key === 'Enter') nameInput.blur();
   if (event.key === 'Escape') nameInput.blur();
 });

@@ -1,5 +1,6 @@
 /** What a run can learn, and how fast. Pure rules: the effects live with the fighters and the scene. */
 import { WEAPONS, type WeaponId } from '../entities/weapons';
+import type { Mode } from './modes';
 import type { Rng } from './rng';
 
 interface Upgrade {
@@ -11,6 +12,8 @@ interface Upgrade {
   melee?: true;
   /** Can be taken this many times. Once if missing. */
   max?: number;
+  /** The limit in Story, where it would otherwise pile up for good. */
+  storyMax?: number;
   /** Ghosts use it too. The others would hurt without a warning, or mean nothing to a ghost. */
   ghost?: true;
 }
@@ -33,8 +36,8 @@ export const UPGRADES = {
   tumble: { name: 'Tumble', text: 'Rolling into enemies hurts them and knocks them away.' },
   harvest: { name: 'Harvest', text: 'Every tenth kill gives you a heart.' },
   spite: { name: 'Spite', text: 'When you are hit, everything near you is hurt and thrown back.' },
-  heart: { name: 'Extra heart', text: 'You can hold one more heart, and it comes full.', max: 3, ghost: true },
-  edge: { name: 'Sharper edge', text: 'All your attacks do 15% more damage.', max: 5 },
+  heart: { name: 'Extra heart', text: 'You can hold one more heart, and it comes full.', max: 3, storyMax: 2, ghost: true },
+  edge: { name: 'Sharper edge', text: 'All your attacks do 15% more damage.', max: 5, storyMax: 2 },
 } satisfies Record<string, Upgrade>;
 
 export type UpgradeId = keyof typeof UPGRADES;
@@ -66,9 +69,17 @@ export function listUpgrades(known: readonly UpgradeId[]): string {
   }).join(', ');
 }
 
+/** Everything still to learn with this weapon in hand. */
+export function openUpgrades(known: readonly UpgradeId[], weapon: WeaponId, mode: Mode): UpgradeId[] {
+  return UPGRADE_IDS.filter((id) => {
+    const { max = 1, storyMax = max } = about(id);
+    return fits(id, weapon) && timesTaken(known, id) < (mode === 'story' ? storyMax : max);
+  });
+}
+
 /** Up to three to choose from: one for the weapon in hand, one for any weapon, and one more of either kind. */
-export function offer(known: readonly UpgradeId[], weapon: WeaponId, rng: Pick<Rng, 'int'>): UpgradeId[] {
-  const open = UPGRADE_IDS.filter((id) => fits(id, weapon) && timesTaken(known, id) < (about(id).max ?? 1));
+export function offer(known: readonly UpgradeId[], weapon: WeaponId, mode: Mode, rng: Pick<Rng, 'int'>): UpgradeId[] {
+  const open = openUpgrades(known, weapon, mode);
   const chosen: UpgradeId[] = [];
   const take = (wanted: (id: UpgradeId) => boolean) => {
     const pool = open.filter((id) => !chosen.includes(id) && wanted(id));

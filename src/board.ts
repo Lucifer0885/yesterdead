@@ -30,7 +30,7 @@ async function show(): Promise<void> {
     note.textContent = 'The leaderboard can’t be reached right now. You can still play.';
     return;
   }
-  note.textContent = scores.top.length === 0 ? 'Nobody has died yet. Be the first.' : '';
+  note.textContent = scores.top.length === 0 ? 'Nobody has died there yet. Be the first.' : '';
   table.hidden = scores.top.length === 0;
   rows.replaceChildren(...scores.top.map(row), ...(scores.you ? [row(scores.you)] : []));
 }

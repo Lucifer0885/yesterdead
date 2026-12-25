@@ -1,5 +1,6 @@
 import type { WeaponId } from '../src/entities/weapons';
-import { AT_REST, isHabits, isId, KILLS_FOR_GHOST, type Leaderboard, readRun, type RunResult, type Score, type SharedGhost } from '../src/logic/shared';
+import { AT_REST, isHabits, isId, GHOST_LEAD, KILLS_FOR_GHOST, type Leaderboard, readRun, type RunResult, type Score, type SharedGhost } from '../src/logic/shared';
+import { isMode } from '../src/logic/modes';
 import { isUpgrades } from '../src/logic/upgrades';
 
 export interface Env {
@@ -58,12 +59,17 @@ function playerOf(request: Request): string {
 async function ghosts(request: Request, url: URL, env: Env): Promise<Response> {
   const floor = Number(url.searchParams.get('floor'));
   if (!Number.isInteger(floor) || floor < 1 || floor > 999) return refuse(400, 'Unknown floor');
+  const mode = url.searchParams.get('mode');
+  if (!isMode(mode)) return refuse(400, 'Unknown mode');
+  // In Fresh Grave everybody started equal, so any ghost will do.
+  const known = Number(url.searchParams.get('known'));
+  const most = mode === 'story' ? (Number.isInteger(known) && known > 0 ? known : 0) + GHOST_LEAD : 99;
   const { results } = await env.DB.prepare(
     `SELECT id, player, name, weapon, level, upgrades, habits, victims FROM runs
-     WHERE habits IS NOT NULL AND floor = ?1 AND player != ?2
+     WHERE habits IS NOT NULL AND mode = ?4 AND floor = ?1 AND player != ?2 AND json_array_length(upgrades) <= ?5
      ORDER BY created_at DESC LIMIT ?3`,
   )
-    .bind(floor, playerOf(request), GHOST_POOL)
+    .bind(floor, playerOf(request), GHOST_POOL, mode, most)
     .all<{ id: string; player: string; name: string; weapon: WeaponId; level: number; upgrades: string; habits: string; victims: number }>();
 
   const chosen: SharedGhost[] = [];
@@ -133,14 +139,16 @@ async function addRun(request: Request, env: Env): Promise<Response> {
   const { id: weapon, level } = run.arms;
   const habits = run.kills >= KILLS_FOR_GHOST && run.killer !== AT_REST ? JSON.stringify(run.habits) : null;
   const added = await env.DB.prepare(
-    `INSERT INTO runs (id, player, name, floor, kills, killer, weapon, level, habits, created_at, upgrades)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11) ON CONFLICT (id) DO NOTHING`,
+    `INSERT INTO runs (id, player, name, floor, kills, killer, weapon, level, habits, created_at, upgrades, mode)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12) ON CONFLICT (id) DO NOTHING`,
   )
-    .bind(run.id, run.player, run.name, run.floor, run.kills, run.killer, weapon, level, habits, now, JSON.stringify(run.upgrades))
+    .bind(run.id, run.player, run.name, run.floor, run.kills, run.killer, weapon, level, habits, now, JSON.stringify(run.upgrades), run.mode)
     .run();
 
   if (added.meta.changes > 0) {
-    const updates = [
+    const updates = [];
+    // Only Fresh Grave is ranked. A place in Story would mostly count hours played.
+    if (run.mode === 'grave') updates.push(
       env.DB.prepare(
         `INSERT INTO best (player, name, floor, kills, weapon, level, created_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
@@ -151,15 +159,16 @@ async function addRun(request: Request, env: Env): Promise<Response> {
       ).bind(run.player, run.name, run.floor, run.kills, weapon, level, now),
       // A new nickname applies even when the score is not a new best.
       env.DB.prepare('UPDATE best SET name = ?1 WHERE player = ?2 AND name != ?1').bind(run.name, run.player),
-    ];
+    );
     if (run.killerGhost) {
       updates.push(
         env.DB.prepare('UPDATE runs SET victims = victims + 1 WHERE id = ?1 AND player != ?2 AND floor = ?3 AND habits IS NOT NULL')
           .bind(run.killerGhost, run.player, run.floor),
       );
     }
-    await env.DB.batch(updates);
+    if (updates.length > 0) await env.DB.batch(updates);
   }
+  if (run.mode !== 'grave') return json(null, 201);
   const best = await bestOf(env, run.player);
   return json(best ? await rankOf(env, best) : { rank: 1, players: 1 }, 201);
 }

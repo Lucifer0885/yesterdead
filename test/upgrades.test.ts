@@ -18,7 +18,8 @@ describe('offers', () => {
       for (let run = 0; run < 30; run++) {
         const known: UpgradeId[] = [];
         for (;;) {
-          const options = offer(known, weapon, rng);
+          const mode = run % 2 ? 'story' : 'grave';
+          const options = offer(known, weapon, mode, rng);
           if (options.length === 0) break;
           expect(new Set(options).size).toBe(options.length);
           expect(options.every((id) => fits(id, weapon))).toBe(true);
@@ -26,7 +27,7 @@ describe('offers', () => {
           known.push(options[rng.int(0, options.length - 1)]);
           expect(isUpgrades(known)).toBe(true);
         }
-        expect(known.length).toBe(weapon === 'bow' ? 15 : 16);
+        expect(known.length).toBe((weapon === 'bow' ? 15 : 16) - (run % 2 ? 4 : 0));
       }
     }
   });

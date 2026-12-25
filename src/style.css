@@ -148,3 +148,18 @@ body:has(#panel:not([hidden])) :is(#messages, #prompt) { visibility: hidden; }
 #panel-choices .text { grid-column: 2 / 4; font-size: 20px; }
 #panel.choosing #panel-button { background: #3a2f48; }
 #panel.choosing #panel-button:hover { background: #4a3d5c; }
+
+#panel.start #panel-body { width: min(760px, 100%); }
+#panel.start #panel-choices { grid-template-columns: 1fr 1fr; margin-top: 24px; }
+#panel.start #panel-choices button { align-content: start; background: var(--cloak); }
+#panel.start #panel-choices button:hover, #panel.start #panel-choices button:focus-visible { background: #bf4d39; }
+#panel.start #panel-choices .title { font-size: 28px; }
+#panel.start #panel-choices .kind { color: var(--bone); }
+#panel.start #controls { grid-template-columns: max-content 1fr max-content 1fr; }
+@media (max-width: 720px) {
+  #panel.start #panel-choices { grid-template-columns: 1fr; }
+  #panel.start #controls { grid-template-columns: max-content 1fr; }
+}
+#panel.start h1 { font-size: clamp(40px, 8vw, 60px); }
+#panel.start #controls { margin-top: 18px; font-size: 18px; }
+#panel.start .buttons { margin-top: 20px; }

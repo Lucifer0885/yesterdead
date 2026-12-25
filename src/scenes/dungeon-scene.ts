@@ -3,20 +3,22 @@ import type { Actor, Arena, Shot, Swing } from '../entities/actor';
 import { Fighter, PLAYER_STYLE } from '../entities/fighter';
 import { Foe, type FoeKind } from '../entities/foe';
 import { Ghost } from '../entities/ghost';
-import { type Arms, armsName, MAX_LEVEL, WEAPON_IDS, type WeaponId } from '../entities/weapons';
+import { type Arms, armsName, MAX_LEVEL, WEAPON_IDS, type WeaponId, WEAPONS } from '../entities/weapons';
 import { hud } from '../hud';
 import { centre, type Dungeon, generateDungeon, type Room } from '../logic/dungeon';
 import type { GhostRecord } from '../logic/graveyard';
+import { type Mode, MODE_NAMES } from '../logic/modes';
+import type { Armory } from '../logic/progress';
 import { AT_REST, KILLS_FOR_GHOST, type SharedGhost } from '../logic/shared';
 import { distanceField, type Grid, lineOfSight } from '../logic/grid';
 import { HabitRecorder } from '../logic/habits';
 import { inSwing } from '../logic/hit';
 import type { Intent } from '../logic/intent';
 import { Rng } from '../logic/rng';
-import { gain, ghostKnows, type Growth, kindOf, listUpgrades, offer, timesTaken, UPGRADES, type UpgradeId, XP, xpFor } from '../logic/upgrades';
-import { fetchGhosts, hasGhosts, newId, sendRun, takeGhosts } from '../online';
+import { gain, ghostKnows, type Growth, kindOf, listUpgrades, offer, openUpgrades, timesTaken, UPGRADES, type UpgradeId, XP, xpFor } from '../logic/upgrades';
+import { fetchGhosts, newId, sendRun, takeGhosts } from '../online';
 import { play, type SoundName, toggleMute, unlockSound } from '../sound';
-import { graveyard, journal } from '../saves';
+import { graveyards, journal, storySave } from '../saves';
 import { chapterFor, ENDING, ENDING_PLACE, type Note, NOTES } from '../story';
 import { createTextures } from '../textures';
 import { type Theme, themeFor, THEMES } from '../themes';
@@ -25,6 +27,7 @@ import { createPlace, TILE, Tiles } from '../tiles';
 /** What carries over from one floor to the next. */
 interface Run {
   id: string;
+  mode: Mode;
   floor: number;
   hp: number;
   arms: Arms;
@@ -32,6 +35,8 @@ interface Run {
   habits: HabitRecorder;
   growth: Growth;
   upgrades: UpgradeId[];
+  /** Story only: every weapon carried so far, at its best level. */
+  armory: Armory;
   /** What is on offer for each weapon, kept until something is chosen so that looking away changes nothing. */
   offers: Partial<Record<WeaponId, UpgradeId[]>>;
   /** Time spent on the floors above. */
@@ -74,15 +79,28 @@ const PIN_RANGE = 20;
 const HARVEST_KILLS = 10;
 
 const newRun = (): Run => ({
-  id: newId(), floor: 1, hp: MAX_HP, arms: { id: 'sword', level: 0 }, kills: 0, habits: new HabitRecorder(), seconds: 0,
+  id: newId(), mode: 'grave', floor: 1, hp: MAX_HP, armory: {}, arms: { id: 'sword', level: 0 }, kills: 0, habits: new HabitRecorder(), seconds: 0,
   growth: { level: 1, xp: 0, picks: 0 }, upgrades: [], offers: {},
 });
 
+/** A Story run starts with everything learned so far. */
+function storyRun(weapon: WeaponId): Run {
+  const { growth, upgrades, armory } = storySave.load();
+  return {
+    ...newRun(), mode: 'story', growth, upgrades, armory, arms: { id: weapon, level: armory[weapon] ?? 0 },
+    hp: MAX_HP + timesTaken(upgrades, 'heart'),
+  };
+}
+
+/** Asked for before they are needed, so starting never waits for the network. */
+function fetchFirstFloors(): void {
+  void fetchGhosts('grave', 1, 0);
+  void fetchGhosts('story', 1, storySave.load().upgrades.length);
+}
 
 const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
 
-let introduced = false;
-void fetchGhosts(1);
+fetchFirstFloors();
 
 export class DungeonScene extends Phaser.Scene implements Arena {
   now = 0;
@@ -116,21 +134,27 @@ export class DungeonScene extends Phaser.Scene implements Arena {
   private rollWantedUntil = 0;
   private stopped = false;
   private over = false;
+  /** Behind the title screen there is a floor, but no run. */
+  private backdrop = false;
+  private choosingMode = false;
 
   constructor() {
     super('dungeon');
   }
 
   init(data: Partial<Run>): void {
+    this.backdrop = data.id === undefined;
+    this.choosingMode = false;
     this.run = { ...newRun(), ...data };
+    const { mode, floor, upgrades } = this.run;
     this.theme = themeFor(this.run.floor);
     this.now = 0;
     this.foes = [];
     this.wren = null;
     this.ghosts = [];
-    this.ghostRecord = graveyard.ghostOn(this.run.floor);
-    this.strangers = takeGhosts(this.run.floor).slice(0, this.run.floor < 3 ? 1 : 2);
-    void fetchGhosts(this.run.floor + 1);
+    this.ghostRecord = this.backdrop ? null : graveyards[mode].ghostOn(floor);
+    this.strangers = this.backdrop ? [] : takeGhosts(mode, floor).slice(0, floor < 3 ? 1 : 2);
+    if (!this.backdrop) void fetchGhosts(mode, floor + 1, upgrades.length);
     this.lastRollAt = -Infinity;
     this.projectiles = [];
     this.pickups = [];
@@ -162,7 +186,7 @@ export class DungeonScene extends Phaser.Scene implements Arena {
 
     const exit = this.toWorld(centre(this.dungeon.rooms[this.dungeon.exitRoom]));
     this.stairs = this.add.image(exit.x, exit.y, place.stairs).setDepth(-8);
-    if (this.theme.id === ENDING_PLACE && journal.complete) this.wren = this.add.image(exit.x - 22, exit.y, 'wren').setDepth(exit.y);
+    if (this.isStory && this.theme.id === ENDING_PLACE && journal.complete) this.wren = this.add.image(exit.x - 22, exit.y, 'wren').setDepth(exit.y);
     this.populate(rng);
     this.physics.add.collider([this.hero, ...this.foes, ...this.ghosts], walls);
     this.physics.add.collider(this.foes, this.foes);
@@ -178,37 +202,20 @@ export class DungeonScene extends Phaser.Scene implements Arena {
     this.setUpInput();
     this.setUpCamera();
     this.refreshHud();
-    if (!introduced) {
-      introduced = true;
-      this.halt({
-        title: 'Yesterdead',
-        lines: ['You died, and every floor down is the day before.', 'When you die again, your ghost stays behind and fights like you did.'],
-        controls: true,
-        name: true,
-        button: 'Enter the dungeon',
-        onPress: () => {
-          unlockSound();
-          // Ghosts that arrived while this screen was up need a fresh floor.
-          if (hasGhosts(1)) this.scene.restart(this.run);
-          else {
-            this.resumePlay();
-            this.announceArrival();
-          }
-        },
-      });
-    } else {
-      this.announceArrival();
-    }
+    if (this.backdrop) this.showStart();
+    else this.announceArrival();
   }
 
   private announceArrival(): void {
     const chapter = chapterFor(this.theme.id);
     const again = this.run.floor > THEMES.length;
-    hud.arrive(again ? `${chapter.day}, again` : chapter.day, this.theme.name, again ? chapter.introAgain : chapter.intro);
+    if (!this.isStory) hud.arrive(`Floor ${this.run.floor}`, this.theme.name, '');
+    else hud.arrive(again ? `${chapter.day}, again` : chapter.day, this.theme.name, again ? chapter.introAgain : chapter.intro);
     const lines = this.ghosts.map(({ owner, displayName, arms, upgrades }) => {
       const held = armsName(arms).toLowerCase();
       const knows = upgrades.length > 0 ? ` It knows ${listUpgrades(upgrades)}.` : '';
-      if (!owner) return `Your ghost is on this floor, holding your ${held}.${knows}`;
+      const xp = this.ghostRecord?.xp ?? 0;
+      if (!owner) return `Your ghost is on this floor, holding your ${held}${xp > 0 ? ` and ${xp} XP` : ''}.${knows}`;
       const victims = owner.victims > 0 ? ` Victims: ${owner.victims}.` : '';
       return `${displayName} is on this floor, holding a ${held}.${knows}${victims}`;
     });
@@ -292,9 +299,9 @@ export class DungeonScene extends Phaser.Scene implements Arena {
     for (let i = 0; i < (this.run.floor === 1 ? 2 : 1); i++) {
       const room = lootRooms.splice(rng.int(0, lootRooms.length - 1), 1)[0];
       const weapon = weapons.splice(rng.int(0, weapons.length - 1), 1)[0];
-      if (room && weapon) this.drop({ id: weapon, level: 0 }, this.toWorld(centre(room)));
+      if (room && weapon) this.drop({ id: weapon, level: this.run.armory[weapon] ?? 0 }, this.toWorld(centre(room)));
     }
-    const note = journal.nextIn(this.theme.id);
+    const note = this.isStory ? journal.nextIn(this.theme.id) : null;
     if (note) this.drop(note, this.spotIn(rng.pick(others.filter((room) => !ghostRooms.has(room))), rng));
   }
 
@@ -327,11 +334,11 @@ export class DungeonScene extends Phaser.Scene implements Arena {
       if (!this.stopped) this.use();
     });
     keyboard.on('keydown-Q', () => {
-      if (!this.stopped && this.hero.alive && this.run.growth.picks > 0) this.chooseUpgrade();
+      if (!this.stopped && this.hero.alive && this.picks > 0) this.chooseUpgrade();
     });
     keyboard.on('keydown-M', () => toggleMute());
     keyboard.on('keydown-ESC', () => {
-      if (hud.panelOpen && !this.over) hud.pressPanel('other');
+      if (hud.panelOpen && !this.over && !this.backdrop) hud.pressPanel('escape');
       else this.pause();
     });
     this.input.on('pointerdown', () => {
@@ -359,6 +366,59 @@ export class DungeonScene extends Phaser.Scene implements Arena {
 
   // --- Stopping and starting ----------------------------------------------
 
+  private showStart(): void {
+    this.choosingMode = true;
+    const { growth } = storySave.load();
+    this.halt({
+      start: true,
+      title: 'Yesterdead',
+      lines: ['You died, and every floor down is the day before. When you die again, your ghost stays behind and fights like you did.'],
+      choices: [
+        {
+          title: MODE_NAMES.story, kind: `Level ${growth.level}`,
+          text: 'Find out why you died. You keep your upgrades and weapons, and your ghosts hold your XP.',
+          onPick: () => this.begin('story'),
+        },
+        {
+          title: MODE_NAMES.grave, kind: 'Leaderboard',
+          text: 'Every run starts from nothing, and so does everyone else. See how deep you get.',
+          onPick: () => this.begin('grave'),
+        },
+      ],
+      controls: true,
+      name: true,
+    });
+  }
+
+  private begin(mode: Mode): void {
+    unlockSound();
+    this.choosingMode = true;
+    if (mode === 'grave') {
+      this.scene.restart(newRun());
+      return;
+    }
+    const { armory, upgrades } = storySave.load();
+    const carried = WEAPON_IDS.filter((id) => armory[id] !== undefined);
+    if (carried.length === 1) {
+      this.scene.restart(storyRun(carried[0]));
+      return;
+    }
+    this.halt({
+      title: 'Take a weapon',
+      lines: [],
+      choices: carried.map((id) => {
+        const learned = upgrades.filter((upgrade) => kindOf(upgrade) === WEAPONS[id].name);
+        return {
+          title: armsName({ id, level: armory[id] ?? 0 }), kind: '',
+          text: learned.length > 0 ? listUpgrades(learned) : 'No upgrades of its own yet.',
+          onPick: () => this.scene.restart(storyRun(id)),
+        };
+      }),
+      button: 'Back',
+      onPress: () => this.showStart(),
+    });
+  }
+
   private halt(panel: Parameters<typeof hud.showPanel>[0]): void {
     this.stopped = true;
     this.physics.world.pause();
@@ -374,7 +434,17 @@ export class DungeonScene extends Phaser.Scene implements Arena {
   private pause(): void {
     if (this.stopped || this.over) return;
     const { upgrades } = this.run;
-    this.halt({ title: 'Paused', lines: upgrades.length > 0 ? [`You know ${listUpgrades(upgrades)}.`] : [], controls: true, name: true, button: 'Continue', onPress: () => this.resumePlay() });
+    this.halt({
+      title: 'Paused',
+      lines: [
+        this.isStory
+          ? 'Story. If you leave, you lose this run but keep your level, XP, upgrades and weapons.'
+          : 'Fresh Grave. If you leave, this run is gone.',
+        ...(upgrades.length > 0 ? [`You know ${listUpgrades(upgrades)}.`] : []),
+      ],
+      controls: true, name: true, button: 'Continue', onPress: () => this.resumePlay(),
+      other: { button: 'Leave this run', onPress: () => this.scene.restart({ id: undefined }), deliberate: true },
+    });
   }
 
   // --- Every frame --------------------------------------------------------
@@ -581,6 +651,8 @@ export class DungeonScene extends Phaser.Scene implements Arena {
     this.drop(old, pickup.image);
     this.removePickup(pickup);
     this.hero.equip(arms);
+    if (this.isStory) this.run.armory = { ...this.run.armory, [arms.id]: Math.max(arms.level, this.run.armory[arms.id] ?? 0) };
+    this.keepProgress();
     if (old.id !== arms.id) this.run.habits.changedWeapon();
     play('pickup');
   }
@@ -616,17 +688,27 @@ export class DungeonScene extends Phaser.Scene implements Arena {
     const { level } = this.run.growth;
     this.run.growth = gain(this.run.growth, xp);
     if (this.run.growth.level > level) play('level');
+    this.keepProgress();
+  }
+
+  /** Upgrades that can be chosen right now. None when this weapon has nothing left to teach. */
+  private get picks(): number {
+    const { growth, upgrades, mode } = this.run;
+    return openUpgrades(upgrades, this.hero.arms.id, mode).length > 0 ? growth.picks : 0;
+  }
+
+  private get isStory(): boolean {
+    return this.run.mode === 'story';
+  }
+
+  private keepProgress(): void {
+    if (this.isStory) storySave.save(this.run);
   }
 
   private chooseUpgrade(): void {
     const { arms } = this.hero;
     const { run } = this;
-    const options = (run.offers[arms.id] ??= offer(run.upgrades, arms.id, new Rng(Math.floor(Math.random() * 2 ** 32))));
-    if (options.length === 0) {
-      run.growth = { ...run.growth, picks: 0 };
-      hud.announce('You know everything there is to know about this weapon.');
-      return;
-    }
+    const options = (run.offers[arms.id] ??= offer(run.upgrades, arms.id, run.mode, new Rng(Math.floor(Math.random() * 2 ** 32))));
     this.halt({
       title: 'Choose an upgrade',
       lines: run.growth.picks > 1 ? [`You have ${run.growth.picks} to choose.`] : [],
@@ -644,13 +726,14 @@ export class DungeonScene extends Phaser.Scene implements Arena {
     run.offers = {};
     run.growth = { ...run.growth, picks: run.growth.picks - 1 };
     hero.upgrades = run.upgrades;
+    this.keepProgress();
     if (id === 'heart') {
       hero.maxHp++;
       hero.hp++;
     }
     play('pickup');
     this.resumePlay();
-    if (run.growth.picks > 0) this.chooseUpgrade();
+    if (this.picks > 0) this.chooseUpgrade();
   }
 
   private talkToWren(): void {
@@ -683,7 +766,7 @@ export class DungeonScene extends Phaser.Scene implements Arena {
       maxHp: this.hero.maxHp,
       level: this.run.growth.level,
       xp: this.run.growth.xp / xpFor(this.run.growth.level),
-      picks: this.run.growth.picks,
+      picks: this.picks,
       weapon: armsName(this.hero.arms),
       floor: this.run.floor,
       place: this.theme.name,
@@ -813,26 +896,46 @@ export class DungeonScene extends Phaser.Scene implements Arena {
   private layGhostToRest(ghost: Ghost): void {
     this.ghosts = this.ghosts.filter((other) => other !== ghost);
     const own = !ghost.owner;
-    if (own) graveyard.putToRest(this.run.floor);
+    const xp = own ? (this.ghostRecord?.xp ?? 0) : 0;
+    if (own) {
+      graveyards[this.run.mode].putToRest(this.run.floor);
+      this.earn(xp);
+    }
     const arms = own ? { id: ghost.arms.id, level: Math.min(MAX_LEVEL, ghost.arms.level + 1) } : ghost.arms;
     this.drop(arms, ghost);
     this.hero.hp = own ? this.hero.maxHp : Math.min(this.hero.maxHp, this.hero.hp + 2);
     play('pickup');
-    hud.announce(`${ghost.displayName} is at rest. It left a ${armsName(arms).toLowerCase()}.`);
+    hud.announce(`${ghost.displayName} is at rest. It left a ${armsName(arms).toLowerCase()}.${xp > 0 ? ` You have your ${xp} XP back.` : ''}`);
   }
 
   /** Decides what this death leaves behind, and says so. */
   private leaveGhost(killer: Actor): string {
-    const { floor, kills, habits, upgrades } = this.run;
-    if (killer instanceof Ghost && !killer.owner) return 'It is still down there.';
+    const { floor, kills, habits, upgrades, growth } = this.run;
+    const graveyard = graveyards[this.run.mode];
+    const held = graveyard.ghostOn(floor);
+    // In Story the ghost takes the XP towards the next level, on top of what an earlier one there still held.
+    const taken = this.isStory ? growth.xp : 0;
+    const xp = taken + (held?.xp ?? 0);
+    const giveXp = () => {
+      this.run.growth = { ...growth, xp: growth.xp - taken };
+      this.keepProgress();
+    };
+    if (killer instanceof Ghost && !killer.owner) {
+      if (held) {
+        graveyard.bury(floor, { ...held, xp });
+        giveXp();
+      }
+      return xp > 0 ? `It is still down there, holding ${xp} XP of yours.` : 'It is still down there.';
+    }
     if (kills < KILLS_FOR_GHOST) return `Get at least ${KILLS_FOR_GHOST} kills to leave a ghost.`;
     const { arms } = this.hero;
     graveyard.bury(floor, {
-      arms, kills, upgrades, habits: habits.summary(), killer: killer.displayName.toLowerCase(), diedAt: Date.now(),
+      arms, kills, upgrades, xp, habits: habits.summary(), killer: killer.displayName.toLowerCase(), diedAt: Date.now(),
     });
+    giveXp();
     const knows = ghostKnows(upgrades, arms.id);
     const taught = knows.length > 0 ? ` It knows ${listUpgrades(knows)}.` : '';
-    return `Your ghost now waits on floor ${floor} with your ${armsName(arms).toLowerCase()}.${taught}`;
+    return `Your ghost now waits on floor ${floor} with your ${armsName(arms).toLowerCase()}${xp > 0 ? ` and ${xp} XP` : ''}.${taught}`;
   }
 
   private die(killer: Actor): void {
@@ -848,6 +951,7 @@ export class DungeonScene extends Phaser.Scene implements Arena {
         `${culprit} got you on floor ${floor}.`,
         kills === 1 ? 'You took 1 down with you.' : `You took ${kills} down with you.`,
         legacy,
+        ...(this.isStory ? [`You are level ${this.run.growth.level} and keep all you have learned.`] : []),
       ],
       button: 'Try again',
     };
@@ -859,21 +963,22 @@ export class DungeonScene extends Phaser.Scene implements Arena {
   private finishRun(
     killer: string, killerGhost: string | null, panel: { title: string; lines: string[]; button: string; story?: boolean }, delayMs = 0,
   ): void {
-    const { id, floor, kills, habits, seconds, upgrades } = this.run;
+    const { id, mode, floor, kills, habits, seconds, upgrades } = this.run;
     const sent = sendRun({
-      id, floor, kills, killer, killerGhost, arms: this.hero.arms, upgrades, habits: habits.summary(), seconds: seconds + this.now / 1000,
+      id, mode, floor, kills, killer, killerGhost, arms: this.hero.arms, upgrades, habits: habits.summary(), seconds: seconds + this.now / 1000,
     });
-    void fetchGhosts(1);
+    fetchFirstFloors();
     const show = () => {
       this.halt({
         ...panel,
         onPress: () => {
           unlockSound();
-          this.scene.restart(newRun());
+          this.begin(mode);
         },
+        other: { button: 'Change mode', onPress: () => this.showStart() },
       });
       void sent.then((result) => {
-        if (result && this.over && this.run.id === id) hud.addLine(`Your best run is number ${result.rank} of ${result.players}.`);
+        if (result && this.over && !this.choosingMode && this.run.id === id) hud.addLine(`Your best run is number ${result.rank} of ${result.players}.`);
       });
     };
     if (delayMs > 0) this.time.delayedCall(delayMs, show);

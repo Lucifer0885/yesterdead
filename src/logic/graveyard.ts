@@ -11,9 +11,9 @@ export interface GhostRecord {
   kills: number;
   killer: string;
   diedAt: number;
+  /** Story only: the experience it took from the player. */
+  xp: number;
 }
-
-const KEY = 'yesterdead.ghosts.v1';
 
 /** Saved data can be old, damaged or edited, so nothing is taken on trust. */
 function readGhost(value: unknown): GhostRecord | null {
@@ -21,14 +21,14 @@ function readGhost(value: unknown): GhostRecord | null {
   const sound = !!ghost && isArms(ghost.arms) && isHabits(ghost.habits) && typeof ghost.killer === 'string' &&
     Number.isFinite(ghost.kills) && Number.isFinite(ghost.diedAt);
   if (!sound) return null;
-  // Ghosts from before there were upgrades have no list.
-  const upgrades = ghost.upgrades ?? [];
-  return isUpgrades(upgrades) ? { ...ghost, upgrades } : null;
+  // Older ghosts have no upgrades and hold no experience.
+  const { upgrades = [], xp = 0 } = ghost;
+  return isUpgrades(upgrades) && Number.isInteger(xp) && xp >= 0 && xp < 1e5 ? { ...ghost, upgrades, xp } : null;
 }
 
 /** Keeps the latest ghost for each floor. */
 export class Graveyard {
-  constructor(private readonly storage: Pick<Storage, 'getItem' | 'setItem'>) {}
+  constructor(private readonly storage: Pick<Storage, 'getItem' | 'setItem'>, private readonly key: string) {}
 
   ghostOn(floor: number): GhostRecord | null {
     return readGhost(this.read()[String(floor)]);
@@ -46,7 +46,7 @@ export class Graveyard {
 
   private read(): Record<string, unknown> {
     try {
-      const data: unknown = JSON.parse(this.storage.getItem(KEY) ?? '{}');
+      const data: unknown = JSON.parse(this.storage.getItem(this.key) ?? '{}');
       return data && typeof data === 'object' && !Array.isArray(data) ? { ...data } : {};
     } catch {
       return {};
@@ -55,7 +55,7 @@ export class Graveyard {
 
   private write(ghosts: Record<string, unknown>): void {
     try {
-      this.storage.setItem(KEY, JSON.stringify(ghosts));
+      this.storage.setItem(this.key, JSON.stringify(ghosts));
     } catch {
       // Storage is full or switched off. The game still works, without this ghost.
     }

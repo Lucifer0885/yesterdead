@@ -1,6 +1,7 @@
 /** Data that travels between the game and the server, and the checks on it. */
 import { type Arms, MAX_LEVEL, WEAPON_IDS } from '../entities/weapons';
 import type { Habits } from './habits';
+import { isMode, type Mode } from './modes';
 import { isUpgrades, type UpgradeId } from './upgrades';
 
 /** Shorter runs leave no ghost, so dying on purpose is not worth it. */
@@ -12,6 +13,7 @@ export const AT_REST = 'nobody';
 export interface RunReport {
   /** Made by the game, so a repeated send is only counted once. */
   id: string;
+  mode: Mode;
   /** Random and private: it is never sent to other players. */
   player: string;
   name: string;
@@ -25,6 +27,9 @@ export interface RunReport {
   habits: Habits;
   seconds: number;
 }
+
+/** Story players only meet ghosts with at most this many more upgrades than they have. */
+export const GHOST_LEAD = 2;
 
 export interface SharedGhost {
   id: string;
@@ -89,15 +94,15 @@ export function cleanName(value: unknown): string {
  */
 export function readRun(value: unknown): RunReport | null {
   if (!isObject(value)) return null;
-  const { id, player, floor, kills, killer, killerGhost, arms, upgrades, habits, seconds } = value;
-  if (!isId(id) || !isId(player) || !isArms(arms) || !isUpgrades(upgrades) || !isHabits(habits)) return null;
+  const { id, mode, player, floor, kills, killer, killerGhost, arms, upgrades, habits, seconds } = value;
+  if (!isId(id) || !isMode(mode) || !isId(player) || !isArms(arms) || !isUpgrades(upgrades) || !isHabits(habits)) return null;
   if (killerGhost !== null && !isId(killerGhost)) return null;
   if (typeof killer !== 'string' || !/^[a-z ]{1,20}$/.test(killer)) return null;
   if (!isCount(floor, 1, 999) || !isCount(kills, 0, 99_999) || !inRange(seconds, 0, 1e6)) return null;
-  const run = { id, player, name: cleanName(value.name), floor, kills, killer, killerGhost, arms, upgrades, habits, seconds } as RunReport;
+  const run = { id, mode, player, name: cleanName(value.name), floor, kills, killer, killerGhost, arms, upgrades, habits, seconds } as RunReport;
   // A floor holds at most about 60 enemies, and nobody kills four a second for long.
   if (run.kills > run.floor * 60 || run.kills > 10 + run.seconds * 4 || run.seconds < (run.floor - 1) * 2) return null;
-  // Each upgrade takes a level, and each level more than one kill's worth, ghosts aside.
-  if (run.upgrades.length > run.kills) return null;
+  // From nothing, each upgrade takes a level, and each level more than one kill's worth, ghosts aside.
+  if (run.mode === 'grave' && run.upgrades.length > run.kills) return null;
   return run;
 }

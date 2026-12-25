@@ -25,7 +25,7 @@ beforeEach(async () => {
 
 const habits = { range: 50, pace: 1, dodge: 0.5, rolls: { toward: 0.2, side: 0.6, away: 0.2 }, strafe: 0.5 };
 const run = (changes = {}) => ({
-  id: randomUUID(), player: randomUUID(), name: 'Ada', floor: 2, kills: 20, killer: 'ram', killerGhost: null,
+  id: randomUUID(), mode: 'grave', player: randomUUID(), name: 'Ada', floor: 2, kills: 20, killer: 'ram', killerGhost: null,
   arms: { id: 'spear', level: 1 }, upgrades: ['second', 'heart', 'heart'], habits, seconds: 120, ...changes,
 });
 const post = (body, headers = { 'content-type': 'application/json' }) =>
@@ -59,14 +59,14 @@ describe('runs', () => {
     const loss = run({ killerGhost: ghost.id, killer: 'ghost' });
     await post(loss);
     await post(loss);
-    expect((await get('/api/ghosts?floor=2', loss.player))[0].victims).toBe(1);
+    expect((await get('/api/ghosts?mode=grave&floor=2', loss.player))[0].victims).toBe(1);
   });
 
   it('refuses runs that could not have happened', async () => {
     const bad = [
       run({ kills: 500 }), run({ floor: 50, seconds: 5 }), run({ kills: 60, seconds: 1 }), run({ floor: 1.5 }), run({ floor: -1 }),
       run({ arms: { id: 'spear', level: 9 } }), run({ arms: { id: 'gun', level: 0 } }), run({ habits: { ...habits, dodge: 7 } }),
-      run({ upgrades: undefined }), run({ upgrades: ['laser'] }), run({ upgrades: ['second', 'second'] }), run({ kills: 1, upgrades: ['second', 'pin'] }),
+      run({ mode: 'easy' }), run({ upgrades: undefined }), run({ upgrades: ['laser'] }), run({ upgrades: ['second', 'second'] }), run({ kills: 1, upgrades: ['second', 'pin'] }),
       run({ id: "x'; DROP TABLE runs" }), run({ player: '' }), run({ killer: '<b>' }), null, [], 'nope',
     ];
     for (const body of bad) expect((await post(body)).status, JSON.stringify(body)).toBe(400);
@@ -87,7 +87,7 @@ describe('ghosts', () => {
     await post(run({ player: other.player, name: 'Bo' }));
     await post(run({ floor: 3 }));
     await post(run({ kills: 4 }));
-    const ghosts = await get('/api/ghosts?floor=2', me);
+    const ghosts = await get('/api/ghosts?mode=grave&floor=2', me);
     expect(ghosts).toHaveLength(1);
     expect(ghosts[0]).toMatchObject({ name: 'Bo', arms: { id: 'spear', level: 1 }, upgrades: ['second', 'heart', 'heart'], habits });
     expect(JSON.stringify(ghosts)).not.toContain(other.player);
@@ -96,16 +96,30 @@ describe('ghosts', () => {
 
   it('leaves none after a run that ended with the story', async () => {
     expect((await post(run({ killer: AT_REST }))).status).toBe(201);
-    expect(await get('/api/ghosts?floor=2')).toEqual([]);
+    expect(await get('/api/ghosts?mode=grave&floor=2')).toEqual([]);
     expect((await get('/api/leaderboard')).top).toHaveLength(1);
+  });
+
+  it('keeps the modes apart, and matches Story ghosts to what the player knows', async () => {
+    const maxed = ['second', 'pin', 'running', 'heart', 'heart', 'riposte'];
+    const response = await post(run({ mode: 'story', name: 'Old hand', kills: 5, upgrades: maxed }));
+    expect([response.status, await response.json()]).toEqual([201, null]);
+    await post(run({ mode: 'story', name: 'Beginner', upgrades: ['pin'] }));
+    await post(run({ name: 'Digger' }));
+    const names = async (query) => (await get(`/api/ghosts?floor=2&${query}`)).map((ghost) => ghost.name).sort();
+    expect(await names('mode=story&known=0')).toEqual(['Beginner']);
+    expect(await names('mode=story&known=4')).toEqual(['Beginner', 'Old hand']);
+    expect(await names('mode=grave')).toEqual(['Digger']);
+    expect((await get('/api/leaderboard')).top.map((entry) => entry.name)).toEqual(['Digger']);
   });
 
   it('sends at most two', async () => {
     for (let i = 0; i < 5; i++) await post(run());
-    expect(await get('/api/ghosts?floor=2')).toHaveLength(2);
+    expect(await get('/api/ghosts?mode=grave&floor=2')).toHaveLength(2);
   });
 
-  it('refuses an odd floor', async () => {
+  it('refuses an odd floor or mode', async () => {
+    expect((await worker.fetch(new Request('http://game/api/ghosts?floor=2'), env)).status).toBe(400);
     expect((await worker.fetch(new Request('http://game/api/ghosts?floor=abc'), env)).status).toBe(400);
   });
 });

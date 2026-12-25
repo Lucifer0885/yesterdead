@@ -89,10 +89,10 @@ describe('ghost brain', () => {
 });
 
 describe('graveyard', () => {
-  const ghost: GhostRecord = { arms: { id: 'spear', level: 1 }, upgrades: ['second'], habits, kills: 9, killer: 'ram', diedAt: 1 };
+  const ghost: GhostRecord = { arms: { id: 'spear', level: 1 }, upgrades: ['second'], habits, kills: 9, killer: 'ram', diedAt: 1, xp: 5 };
 
   it('keeps one ghost per floor until it is put to rest', () => {
-    const yard = new Graveyard(fakeStorage());
+    const yard = new Graveyard(fakeStorage(), 'test');
     yard.bury(2, ghost);
     yard.bury(4, { ...ghost, kills: 20 });
     yard.bury(2, { ...ghost, kills: 11 });
@@ -104,8 +104,8 @@ describe('graveyard', () => {
   });
 
   it('still reads ghosts from before there were upgrades', () => {
-    const { upgrades: _, ...old } = ghost;
-    expect(new Graveyard(fakeStorage(JSON.stringify({ 1: old }))).ghostOn(1)).toEqual({ ...ghost, upgrades: [] });
+    const { upgrades: _, xp: __, ...old } = ghost;
+    expect(new Graveyard(fakeStorage(JSON.stringify({ 1: old })), 'test').ghostOn(1)).toEqual({ ...ghost, upgrades: [], xp: 0 });
   });
 
   it('ignores damaged or edited saves', () => {
@@ -114,9 +114,10 @@ describe('graveyard', () => {
       JSON.stringify({ 1: { ...ghost, arms: { id: 'cannon', level: 0 } } }),
       JSON.stringify({ 1: { ...ghost, arms: { id: 'bow', level: 99 } } }),
       JSON.stringify({ 1: { ...ghost, upgrades: ['laser'] } }),
+      JSON.stringify({ 1: { ...ghost, xp: -4 } }),
       JSON.stringify({ 1: { ...ghost, habits: { ...habits, range: 'far' } } }),
     ];
-    for (const save of bad) expect(new Graveyard(fakeStorage(save)).ghostOn(1), save).toBeNull();
+    for (const save of bad) expect(new Graveyard(fakeStorage(save), 'test').ghostOn(1), save).toBeNull();
   });
 
   it('survives storage that throws', () => {
@@ -124,7 +125,7 @@ describe('graveyard', () => {
       getItem: () => { throw new Error('blocked'); },
       setItem: () => { throw new Error('blocked'); },
     };
-    const yard = new Graveyard(broken);
+    const yard = new Graveyard(broken, 'test');
     yard.bury(1, ghost);
     expect(yard.ghostOn(1)).toBeNull();
   });

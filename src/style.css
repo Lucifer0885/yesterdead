@@ -53,6 +53,10 @@ html, body {
 #arrival-line { max-width: 34em; margin: 8px auto 0; text-wrap: balance; }
 #prompt { position: absolute; left: 0; right: 0; bottom: 14%; text-align: center; font-size: 24px; }
 
+#map { position: absolute; right: 24px; bottom: 20px; width: 228px; background: rgb(14 9 24 / 0.72); image-rendering: pixelated; }
+/* Two pixels a tile instead of three. */
+@media (max-width: 1000px), (max-height: 700px) { #map { width: 152px; } }
+
 #rival { position: absolute; top: 20px; left: 50%; width: min(300px, 34vw); transform: translateX(-50%); text-align: center; color: var(--ghost); }
 #rival.stranger { color: var(--stranger); }
 #rival.stranger #rival-health { background: var(--stranger); }

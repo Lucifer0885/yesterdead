@@ -27,8 +27,10 @@ export interface Dungeon {
   exitRoom: number;
 }
 
-const SIZE = 52;
-const MIN_ROOMS = 6;
+const SIZE = 76;
+const MIN_ROOMS = 11;
+/** Links beyond the ones that join everything, so there is more than one way around. */
+const LOOPS = 3;
 
 export function centre(room: Room): Point {
   return { x: room.x + Math.floor(room.w / 2), y: room.y + Math.floor(room.h / 2) };
@@ -51,10 +53,20 @@ function carveCorridor(grid: Grid, from: Point, to: Point, horizontalFirst: bool
   }
 }
 
+/** How many corridors lie between two rooms. */
+function linksApart(links: ReadonlySet<number>[], from: number, to: number): number {
+  const steps = new Map([[from, 0]]);
+  for (const [room, step] of steps) {
+    if (room === to) return step;
+    for (const next of links[room]) if (!steps.has(next)) steps.set(next, step + 1);
+  }
+  return Infinity;
+}
+
 function placeRooms(rng: Rng, layout: Layout): Room[] {
   const rooms: Room[] = [];
-  const wanted = rng.int(7, 9);
-  for (let attempt = 0; attempt < 400 && rooms.length < wanted; attempt++) {
+  const wanted = rng.int(12, 14);
+  for (let attempt = 0; attempt < 600 && rooms.length < wanted; attempt++) {
     const w = rng.int(...layout.roomWidth);
     const h = rng.int(...layout.roomHeight);
     const room = { x: rng.int(2, SIZE - w - 3), y: rng.int(2, SIZE - h - 3), w, h };
@@ -123,6 +135,17 @@ function tryDungeon(rng: Rng, layout: Layout, arena: boolean): Dungeon {
     for (let y = room.y; y < room.y + room.h; y++) for (let x = room.x; x < room.x + room.w; x++) grid.carve(x, y);
   }
 
+  const links = rooms.map(() => new Set<number>());
+  const link = (from: number, to: number) => {
+    carveCorridor(grid, centre(rooms[from]), centre(rooms[to]), rng.chance(0.5));
+    links[from].add(to);
+    links[to].add(from);
+  };
+  const apart = (from: number, to: number) => {
+    const a = centre(rooms[from]);
+    const b = centre(rooms[to]);
+    return Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
+  };
   // Join each room to the nearest one already joined, so everything is reachable.
   const joined = [0];
   const waiting = new Set(rooms.keys());
@@ -131,18 +154,24 @@ function tryDungeon(rng: Rng, layout: Layout, arena: boolean): Dungeon {
     let best = { from: 0, to: -1, distance: Infinity };
     for (const from of joined) {
       for (const to of waiting) {
-        const a = centre(rooms[from]);
-        const b = centre(rooms[to]);
-        const distance = Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
+        const distance = apart(from, to);
         if (distance < best.distance) best = { from, to, distance };
       }
     }
-    carveCorridor(grid, centre(rooms[best.from]), centre(rooms[best.to]), rng.chance(0.5));
+    link(best.from, best.to);
     joined.push(best.to);
     waiting.delete(best.to);
   }
-  // One extra link makes a loop, which gives an escape route.
-  carveCorridor(grid, centre(rooms[0]), centre(rooms[rooms.length - 1]), rng.chance(0.5));
+  // Rooms that are close but a long walk apart get a corridor. The loops give escape routes and save walking back.
+  const pairs = rooms.flatMap((_, from) => rooms.slice(from + 1).map((_, index) => ({ from, to: from + 1 + index })));
+  pairs.sort((a, b) => apart(a.from, a.to) - apart(b.from, b.to));
+  let loops = 0;
+  for (const { from, to } of pairs) {
+    if (loops === LOOPS) break;
+    if (linksApart(links, from, to) < 4) continue;
+    link(from, to);
+    loops++;
+  }
 
   const startRoom = 0;
   const start = centre(rooms[startRoom]);

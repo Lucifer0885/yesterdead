@@ -7,6 +7,7 @@ import { Boss } from '../entities/foes/boss';
 import { Ghost } from '../entities/ghost';
 import { type Arms, armsName, MAX_LEVEL, WEAPON_IDS, type WeaponId, WEAPONS } from '../entities/weapons';
 import { hud } from '../hud';
+import { type Mark, minimap } from '../minimap';
 import { setKnown, showUpgrades } from '../upgrades-view';
 import { centre, doorways, type Dungeon, generateDungeon, type Room } from '../logic/dungeon';
 import { bossHp, BOSSES, type FoeKind, fillRoom, statsOf } from '../logic/foes';
@@ -14,6 +15,7 @@ import type { GhostRecord } from '../logic/graveyard';
 import { type Mode, MODE_NAMES } from '../logic/modes';
 import type { Armory } from '../logic/progress';
 import { AT_REST, KILLS_FOR_GHOST, type SharedGhost } from '../logic/shared';
+import { Explored } from '../logic/explored';
 import { distanceField, type Grid, lineOfSight, type Point } from '../logic/grid';
 import { HabitRecorder } from '../logic/habits';
 import { inSwing } from '../logic/hit';
@@ -82,6 +84,8 @@ const isArms = (item: Pickup['item']): item is Arms => typeof item === 'object' 
 
 const MAX_HP = 6;
 const HEART_CHANCE = 0.16;
+/** One room in this many has nobody in it, only a heart to come back for. */
+const QUIET_ROOMS = 4;
 const USE_RANGE = 20;
 /** A press slightly too early still counts for this long. */
 const BUFFER_MS = 140;
@@ -149,6 +153,7 @@ export class DungeonScene extends Phaser.Scene implements Arena {
   private run!: Run;
   private theme!: Theme;
   private dungeon!: Dungeon;
+  private explored!: Explored;
   private foes: Foe[] = [];
   private ghosts: Ghost[] = [];
   private ghostRecord: GhostRecord | null = null;
@@ -237,6 +242,8 @@ export class DungeonScene extends Phaser.Scene implements Arena {
     const rng = new Rng(Math.floor(Math.random() * 2 ** 32));
     this.dungeon = generateDungeon(rng, this.theme.layout, BOSSES[this.theme.id].room);
     this.grid = this.dungeon.grid;
+    this.explored = new Explored(this.grid, this.dungeon.rooms);
+    minimap.start(this.grid, this.theme, !this.backdrop);
     const place = createPlace(this, this.theme);
     this.walls = this.buildMap(rng, place.tiles);
 
@@ -362,9 +369,14 @@ export class DungeonScene extends Phaser.Scene implements Arena {
     };
     if (this.ghostRecord) place(this.ghostRecord, null);
     for (const stranger of this.strangers) place(stranger, stranger);
-    for (const room of others) {
-      if (ghostRooms.has(room)) continue;
-      if (room === rooms[exitRoom]) continue;
+    // Whatever the ghosts left over. Some of it is quiet.
+    const quiet = new Set<Room>();
+    for (let left = Math.floor(others.length / QUIET_ROOMS); left > 0 && choices.length > 1; left--) {
+      const room = choices.splice(rng.int(0, choices.length - 1), 1)[0];
+      quiet.add(room);
+      this.drop('heart', this.toWorld(centre(room)));
+    }
+    for (const room of choices) {
       const count = Math.min(7, rng.int(2, 3) + Math.floor(this.run.floor / 2));
       for (const kind of fillRoom(this.theme.id, count, rng)) {
         const spot = this.spotIn(room, rng);
@@ -372,15 +384,15 @@ export class DungeonScene extends Phaser.Scene implements Arena {
       }
     }
     // Weapons the player does not have, away from the stairs.
-    const lootRooms = others.filter((room) => room !== rooms[exitRoom] && !ghostRooms.has(room));
+    const lootRooms = [...choices];
     const weapons = WEAPON_IDS.filter((id) => id !== this.run.arms.id);
-    for (let i = 0; i < (this.run.floor === 1 ? 2 : 1); i++) {
+    for (let i = 0; i < (this.run.floor === 1 ? 3 : 2); i++) {
       const room = lootRooms.splice(rng.int(0, lootRooms.length - 1), 1)[0];
       const weapon = weapons.splice(rng.int(0, weapons.length - 1), 1)[0];
       if (room && weapon) this.drop({ id: weapon, level: this.run.armory[weapon] ?? 0 }, this.toWorld(centre(room)));
     }
     const note = this.isStory ? journal.nextIn(this.theme.id) : null;
-    if (note) this.drop(note, this.spotIn(rng.pick(others.filter((room) => !ghostRooms.has(room) && room !== rooms[exitRoom])), rng));
+    if (note) this.drop(note, this.spotIn(rng.pick(others.filter((room) => !ghostRooms.has(room) && !quiet.has(room) && room !== rooms[exitRoom])), rng));
   }
 
   private keepsakeHost(): Host {
@@ -796,6 +808,7 @@ export class DungeonScene extends Phaser.Scene implements Arena {
     if (tile === this.heroTile) return;
     this.heroTile = tile;
     this.pathToHero = distanceField(this.grid, { x, y });
+    minimap.reveal(this.explored.look({ x, y }));
   }
 
   private moveProjectiles(step: number): void {
@@ -1058,6 +1071,18 @@ export class DungeonScene extends Phaser.Scene implements Arena {
     });
   }
 
+  /** What the map shows. Things appear once the floor under them has been seen, ghosts once they come for you. */
+  private marks(): Mark[] {
+    const tile = ({ x, y }: { x: number; y: number }) => ({ x: Math.floor(x / TILE), y: Math.floor(y / TILE) });
+    const seen = (at: { x: number; y: number }) => this.explored.has(tile(at).x, tile(at).y);
+    return [
+      ...(seen(this.stairs) ? [{ ...tile(this.stairs), kind: this.boss ? 'locked' as const : 'stairs' as const }] : []),
+      ...this.pickups.filter(({ image }) => seen(image)).map(({ image, item }) => ({ ...tile(image), kind: item === 'heart' ? 'heart' as const : 'item' as const })),
+      ...this.ghosts.filter((ghost) => ghost.awake).map((ghost) => ({ ...tile(ghost), kind: ghost.owner ? 'stranger' as const : 'own' as const })),
+      { ...tile(this.hero), kind: 'hero' as const },
+    ];
+  }
+
   private nearestAwakeGhost(): Ghost | undefined {
     const away = (ghost: Ghost) => Math.hypot(ghost.x - this.hero.x, ghost.y - this.hero.y);
     return this.ghosts.filter((ghost) => ghost.awake).sort((a, b) => away(a) - away(b))[0];
@@ -1066,6 +1091,7 @@ export class DungeonScene extends Phaser.Scene implements Arena {
   private refreshHud(): void {
     const ghost = this.nearestAwakeGhost();
     const fought = this.boss?.awake ? this.boss : ghost;
+    minimap.draw(this.marks());
     hud.update({
       hp: Math.max(0, this.hero.hp),
       maxHp: this.hero.maxHp,

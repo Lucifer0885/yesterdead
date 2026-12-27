@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { centre, generateDungeon } from '../src/logic/dungeon';
+import { Explored } from '../src/logic/explored';
 import { distanceField, Grid, lineOfSight, nextStep } from '../src/logic/grid';
 import { angleBetween, inSwing } from '../src/logic/hit';
 import { Rng } from '../src/logic/rng';
@@ -9,7 +10,7 @@ describe('dungeon', () => {
   it.each(THEMES)('connects everything in $name, over many seeds', ({ layout }) => {
     for (let seed = 0; seed < 300; seed++) {
       const { grid, rooms, startRoom, exitRoom } = generateDungeon(new Rng(seed), layout);
-      expect(rooms.length, `seed ${seed}`).toBeGreaterThanOrEqual(6);
+      expect(rooms.length, `seed ${seed}`).toBeGreaterThanOrEqual(11);
       expect(exitRoom, `seed ${seed}`).not.toBe(startRoom);
       expect(rooms.every((room) => grid.isOpen(centre(room).x, centre(room).y)), `seed ${seed}`).toBe(true);
       const field = distanceField(grid, centre(rooms[startRoom]));
@@ -25,6 +26,31 @@ describe('dungeon', () => {
     const { layout } = THEMES[2];
     expect(generateDungeon(new Rng(7), layout)).toEqual(generateDungeon(new Rng(7), layout));
     expect(generateDungeon(new Rng(7), layout)).not.toEqual(generateDungeon(new Rng(8), layout));
+  });
+});
+
+describe('the map', () => {
+  // Two rooms side by side, and a corridor from the first to the second.
+  const rooms = [{ x: 1, y: 1, w: 8, h: 6 }, { x: 20, y: 1, w: 8, h: 6 }];
+  const grid = new Grid(30, 9);
+  for (const { x, y, w, h } of rooms) for (let oy = 0; oy < h; oy++) for (let ox = 0; ox < w; ox++) grid.carve(x + ox, y + oy);
+  for (let x = 9; x < 20; x++) grid.carve(x, 3);
+
+  it('shows the room you are in, but not the next one', () => {
+    const explored = new Explored(grid, rooms);
+    expect(explored.look({ x: 2, y: 5 }).length).toBeGreaterThanOrEqual(48);
+    expect(explored.has(8, 1)).toBe(true);
+    expect(explored.has(24, 3)).toBe(false);
+    expect(explored.has(0, 0)).toBe(false);
+  });
+
+  it('remembers, and reports each tile once', () => {
+    const explored = new Explored(grid, rooms);
+    explored.look({ x: 2, y: 5 });
+    expect(explored.look({ x: 2, y: 5 })).toEqual([]);
+    explored.look({ x: 24, y: 3 });
+    expect(explored.has(1, 1)).toBe(true);
+    expect(explored.has(27, 6)).toBe(true);
   });
 });
 

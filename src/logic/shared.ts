@@ -100,8 +100,8 @@ export function readRun(value: unknown): RunReport | null {
   if (typeof killer !== 'string' || !/^[a-z ]{1,20}$/.test(killer)) return null;
   if (!isCount(floor, 1, 999) || !isCount(kills, 0, 99_999) || !inRange(seconds, 0, 1e6)) return null;
   const run = { id, mode, player, name: cleanName(value.name), floor, kills, killer, killerGhost, arms, upgrades, habits, seconds } as RunReport;
-  // A floor holds at most about 60 enemies, and nobody kills four a second for long.
-  if (run.kills > run.floor * 60 || run.kills > 10 + run.seconds * 4 || run.seconds < (run.floor - 1) * 2) return null;
+  // A floor holds at most about 100 enemies, and nobody kills four a second for long.
+  if (run.kills > run.floor * 100 || run.kills > 10 + run.seconds * 4 || run.seconds < (run.floor - 1) * 2) return null;
   if (run.mode === 'grave') {
     // From nothing, each upgrade takes a level, and each level more than one kill's worth, ghosts aside.
     // Keepsakes come on top, at most one a floor.

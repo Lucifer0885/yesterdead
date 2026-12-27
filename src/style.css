@@ -70,6 +70,9 @@ html, body {
   background: radial-gradient(transparent 45%, var(--cloak));
 }
 
+#panel:focus { outline: none; }
+#panel.sudden #panel-choices { animation: settle 700ms steps(4) both; }
+@keyframes settle { from { opacity: 0.25; } }
 #panel { position: fixed; inset: 0; display: grid; place-items: safe center; padding: 24px; overflow: auto; background: rgb(14 9 24 / 0.88); }
 /* Messages would show through behind the text. */
 body:has(#panel:not([hidden])) :is(#messages, #prompt) { visibility: hidden; }
@@ -108,7 +111,7 @@ body:has(#panel:not([hidden])) :is(#messages, #prompt) { visibility: hidden; }
 #name-field input:focus, #save textarea:focus { outline: none; border-color: var(--brass); }
 #name-hint, #save .hint { margin: 4px 0 0; color: var(--stone); font-size: 17px; }
 
-#board h2, #journal h2, #save h2, #save-confirm h2 { margin: 0 0 16px; font-size: 40px; font-weight: 600; line-height: 1; }
+#board h2, #journal h2, #upgrades h2, #save h2, #save-confirm h2 { margin: 0 0 16px; font-size: 40px; font-weight: 600; line-height: 1; }
 #board-note { margin: 0; }
 #board-table { width: 100%; border-collapse: collapse; }
 #board-table th { color: var(--stone); font-weight: 400; text-align: left; }
@@ -124,10 +127,10 @@ body:has(#panel:not([hidden])) :is(#messages, #prompt) { visibility: hidden; }
 #save-note { min-height: 1.3em; margin-top: 6px; color: var(--brass); }
 #save-confirm p { margin: 0 0 12px; }
 
-#journal section { margin-bottom: 22px; }
-#journal h3 { margin: 0 0 6px; color: var(--brass); font-size: 20px; font-weight: 400; }
-#journal h4 { margin: 12px 0 2px; font-size: 22px; font-weight: 600; }
-#journal p { margin: 0; }
+#journal section, #upgrades section { margin-bottom: 22px; }
+#journal h3, #upgrades h3 { margin: 0 0 6px; color: var(--brass); font-size: 20px; font-weight: 400; }
+#journal h4, #upgrades h4 { margin: 12px 0 2px; font-size: 22px; font-weight: 600; }
+#journal p, #upgrades p { margin: 0; }
 #journal small { display: block; margin-top: 8px; color: var(--stone); font-size: 17px; }
 
 #panel.story h1 { margin-bottom: 18px; color: var(--brass); font-size: 34px; }
@@ -136,6 +139,7 @@ body:has(#panel:not([hidden])) :is(#messages, #prompt) { visibility: hidden; }
 #level { margin-top: 6px; color: var(--stone); }
 #xp-bar { width: 171px; height: 7px; margin-top: 2px; background: #3a2f48; }
 #xp { height: 100%; background: var(--brass); transition: width 150ms; }
+#known { margin-top: 8px; color: var(--stone); }
 #picks { margin-top: 8px; color: var(--brass); font-size: 22px; animation: beckon 1.4s ease-in-out infinite; }
 @keyframes beckon { 50% { opacity: 0.55; } }
 @media (prefers-reduced-motion: reduce) { #picks { animation: none; } #xp { transition: none; } }

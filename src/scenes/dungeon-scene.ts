@@ -7,7 +7,7 @@ import { Boss } from '../entities/foes/boss';
 import { Ghost } from '../entities/ghost';
 import { type Arms, armsName, MAX_LEVEL, WEAPON_IDS, type WeaponId, WEAPONS } from '../entities/weapons';
 import { hud } from '../hud';
-import { carrying } from '../journal-view';
+import { setKnown, showUpgrades } from '../upgrades-view';
 import { centre, doorways, type Dungeon, generateDungeon, type Room } from '../logic/dungeon';
 import { bossHp, BOSSES, type FoeKind, fillRoom, statsOf } from '../logic/foes';
 import type { GhostRecord } from '../logic/graveyard';
@@ -19,7 +19,7 @@ import { HabitRecorder } from '../logic/habits';
 import { inSwing } from '../logic/hit';
 import type { Intent } from '../logic/intent';
 import { Rng } from '../logic/rng';
-import { gain, ghostKnows, type Growth, inSentence, isKeepsake, kindOf, listUpgrades, offer, openUpgrades, timesTaken, UPGRADES, type UpgradeId, GHOST_XP, xpFor } from '../logic/upgrades';
+import { gain, ghostKnows, type Growth, inSentence, kindOf, listUpgrades, offer, openUpgrades, timesTaken, UPGRADES, type UpgradeId, GHOST_XP, xpFor } from '../logic/upgrades';
 import { fetchGhosts, newId, sendRun, takeGhosts } from '../online';
 import { enterPlace, muffleMusic, play, setMood, type SoundName, toggleMute, unlockSound } from '../sound';
 import { whenStoryChanges } from '../save-view';
@@ -45,6 +45,8 @@ interface Run {
   armory: Armory;
   /** What is on offer for each weapon, kept until something is chosen so that looking away changes nothing. */
   offers: Partial<Record<WeaponId, UpgradeId[]>>;
+  /** Choices the player put off. Only a new level opens the panel by itself again. */
+  postponed: number;
   /** Time spent on the floors above. */
   seconds: number;
 }
@@ -89,6 +91,10 @@ const WORLD_VIEW = { width: 330, height: 210 };
 const FIGHT_RANGE = 150;
 /** A roll this recent counts as dodging an attack. */
 const DODGE_MS = 400;
+/** How long the title of a floor stays up. */
+const ARRIVAL_MS = 5500;
+/** Nothing can hurt the hero for this long after choosing an upgrade. */
+const BACK_MS = 500;
 /** Awake enemies this close make it a fight, as far as the music is concerned. */
 const BATTLE_RANGE = 190;
 /** What the ground of each place sounds like underfoot. */
@@ -113,7 +119,7 @@ const MESSAGE_MS = 5000;
 
 const newRun = (): Run => ({
   id: newId(), mode: 'grave', floor: 1, hp: MAX_HP, armory: {}, arms: { id: 'sword', level: 0 }, kills: 0, habits: new HabitRecorder(), seconds: 0,
-  growth: { level: 1, xp: 0, picks: 0 }, upgrades: [], offers: {},
+  growth: { level: 1, xp: 0, picks: 0 }, upgrades: [], offers: {}, postponed: 0,
 });
 
 /** A Story run starts with everything learned so far. */
@@ -182,6 +188,10 @@ export class DungeonScene extends Phaser.Scene implements Arena {
   /** Behind the title screen there is a floor, but no run. */
   private backdrop = false;
   private choosingMode = false;
+  /** The upgrades page is open, straight from the game. */
+  private listing = false;
+  /** Choices left over from before this floor. They wait until its title has been read. */
+  private leftOver = 0;
 
   constructor() {
     super('dungeon');
@@ -190,8 +200,10 @@ export class DungeonScene extends Phaser.Scene implements Arena {
   init(data: Partial<Run>): void {
     this.backdrop = data.id === undefined;
     this.choosingMode = false;
+    this.listing = false;
     this.run = { ...newRun(), ...data };
     const { mode, floor, upgrades } = this.run;
+    this.leftOver = this.run.growth.picks;
     this.theme = themeFor(this.run.floor);
     this.now = 0;
     this.foes = [];
@@ -528,6 +540,17 @@ export class DungeonScene extends Phaser.Scene implements Arena {
     keyboard.on('keydown-E', () => {
       if (!this.stopped) this.use();
     });
+    keyboard.on('keydown-TAB', (event: KeyboardEvent) => {
+      if (this.listing) {
+        event.preventDefault();
+        hud.pressPanel();
+      } else if (!this.stopped && this.hero.alive) {
+        event.preventDefault();
+        this.pause();
+        this.listing = true;
+        showUpgrades(() => hud.pressPanel());
+      }
+    });
     keyboard.on('keydown-Q', () => {
       if (!this.stopped && this.hero.alive && this.picks > 0) this.chooseUpgrade();
     });
@@ -622,30 +645,27 @@ export class DungeonScene extends Phaser.Scene implements Arena {
     this.stopped = true;
     muffleMusic(!this.backdrop);
     this.physics.world.pause();
-    carrying(this.backdrop ? storySave.load().upgrades : this.run.upgrades);
+    if (this.backdrop) setKnown(storySave.load().upgrades, null);
+    else setKnown(this.run.upgrades, this.hero.arms.id);
     hud.showPanel(panel);
   }
 
   private resumePlay(): void {
     unlockSound();
     muffleMusic(false);
+    this.listing = false;
     this.stopped = false;
     this.physics.world.resume();
   }
 
   private pause(): void {
     if (this.stopped || this.over) return;
-    const { upgrades } = this.run;
-    const kept = upgrades.filter(isKeepsake);
-    const learned = upgrades.filter((id) => !isKeepsake(id));
     this.halt({
       title: 'Paused',
       lines: [
         this.isStory
           ? 'Story. If you leave, you lose this run but keep your level, XP, upgrades, keepsakes and weapons.'
           : 'Fresh Grave. If you leave, this run is gone.',
-        ...(learned.length > 0 ? [`You know ${listUpgrades(learned)}.`] : []),
-        ...(kept.length > 0 ? [`You carry ${kept.map(inSentence).join(', ')}. What they do is on the Notes page.`] : []),
       ],
       controls: true, name: true, button: 'Continue', onPress: () => this.resumePlay(),
       other: { button: 'Leave this run', onPress: () => this.scene.restart({ id: undefined }), deliberate: true },
@@ -702,6 +722,9 @@ export class DungeonScene extends Phaser.Scene implements Arena {
     for (const ghost of this.ghosts) ghost.drawTrail(this.trails);
     this.darkness.setPosition(this.hero.x, this.hero.y);
     this.refreshHud();
+    const { growth, postponed } = this.run;
+    const ready = growth.picks > this.leftOver || this.now > ARRIVAL_MS;
+    if (this.hero.alive && this.picks > postponed && ready) this.chooseUpgrade(true);
   }
 
   /** Notes how the player fights, for the ghost they may leave behind. */
@@ -974,7 +997,8 @@ export class DungeonScene extends Phaser.Scene implements Arena {
     if (this.isStory) storySave.save(this.run);
   }
 
-  private chooseUpgrade(): void {
+  /** `sudden` when it opens by itself, the moment a level is gained. */
+  private chooseUpgrade(sudden = false): void {
     const { arms } = this.hero;
     const { run } = this;
     const options = (run.offers[arms.id] ??= offer(run.upgrades, arms.id, run.mode, new Rng(Math.floor(Math.random() * 2 ** 32))));
@@ -984,8 +1008,12 @@ export class DungeonScene extends Phaser.Scene implements Arena {
       choices: options.map((id) => ({
         title: UPGRADES[id].name, kind: kindOf(id), text: UPGRADES[id].text, onPick: () => this.learn(id),
       })),
+      sudden,
       button: 'Later',
-      onPress: () => this.resumePlay(),
+      onPress: () => {
+        run.postponed = run.growth.picks;
+        this.backToFight();
+      },
     });
   }
 
@@ -1000,9 +1028,16 @@ export class DungeonScene extends Phaser.Scene implements Arena {
       hero.maxHp++;
       hero.hp++;
     }
+    run.postponed = 0;
     play('pickup');
-    this.resumePlay();
+    this.backToFight();
     if (this.picks > 0) this.chooseUpgrade();
+  }
+
+  /** A choice can open mid-fight, so there is a moment to find your feet again. */
+  private backToFight(): void {
+    this.hero.safeUntil = Math.max(this.hero.safeUntil, this.now + BACK_MS);
+    this.resumePlay();
   }
 
   private talkToWren(): void {
@@ -1036,7 +1071,8 @@ export class DungeonScene extends Phaser.Scene implements Arena {
       maxHp: this.hero.maxHp,
       level: this.run.growth.level,
       xp: this.run.growth.xp / xpFor(this.run.growth.level),
-      picks: this.picks,
+      picks: Math.min(this.picks, this.run.postponed),
+      known: this.run.upgrades.length,
       weapon: armsName(this.hero.arms),
       floor: this.run.floor,
       place: this.theme.name,

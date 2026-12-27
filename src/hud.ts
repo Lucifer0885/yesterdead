@@ -4,6 +4,7 @@ import { refreshJournalButton } from './journal-view';
 import { nickname } from './online';
 import './save-view';
 import { play, setVolume } from './sound';
+import { anyKnown } from './upgrades-view';
 import { showView } from './views';
 
 /** Text and hearts sit in HTML above the canvas, so they stay sharp at any zoom. */
@@ -19,8 +20,10 @@ export interface HudState {
   level: number;
   /** Progress to the next level, 0 to 1. */
   xp: number;
-  /** Upgrades waiting to be chosen. */
+  /** Upgrades put off until later. */
   picks: number;
+  /** Upgrades learned so far. */
+  known: number;
   weapon: string;
   floor: number;
   place: string;
@@ -49,6 +52,8 @@ export interface Panel {
   name?: boolean;
   /** Things to pick from, by mouse or number key. */
   choices?: Choice[];
+  /** Opens by itself in the middle of a fight, so it takes longer to react and nothing is one key press from being picked. */
+  sudden?: boolean;
   /** The title screen: a wider layout, with the menu buttons even next to choices. */
   start?: boolean;
   button?: string;
@@ -59,6 +64,7 @@ export interface Panel {
 
 /** A panel can open mid-fight, so clicks and keys meant for the fight must not close it. */
 const SETTLE_MS = 350;
+const SUDDEN_MS = 700;
 
 let shown = '';
 let charge = 1;
@@ -77,7 +83,7 @@ let press: (() => void) | null = null;
 let pressOther: (() => void) | null = null;
 let pressEscape: (() => void) | null = null;
 let choices: Choice[] = [];
-let openedAt = 0;
+let settledAt = 0;
 
 export const hud = {
   update(state: HudState): void {
@@ -96,6 +102,8 @@ export const hud = {
     element('weapon').textContent = state.weapon;
     element('level').textContent = `Level ${state.level}`;
     element('xp').style.width = `${state.xp * 100}%`;
+    element('known').hidden = state.known === 0;
+    element('known').textContent = `Tab: ${state.known} ${state.known === 1 ? 'upgrade' : 'upgrades'}`;
     element('picks').hidden = state.picks === 0;
     element('picks').textContent = state.picks > 1 ? `Q: choose ${state.picks} upgrades` : 'Q: choose an upgrade';
     element('floor').textContent = `Floor ${state.floor}`;
@@ -149,6 +157,7 @@ export const hud = {
     showView('panel-main');
     element('panel').classList.toggle('story', panel.story === true);
     element('journal-open').hidden = element('board-open').hidden = panel.story === true || (panel.choices !== undefined && !panel.start);
+    element('upgrades-open').hidden = element('journal-open').hidden || !anyKnown();
     element('save-open').hidden = !panel.start;
     element('panel').classList.toggle('start', panel.start === true);
     element('panel').classList.toggle('choosing', panel.choices !== undefined && !panel.start);
@@ -172,7 +181,8 @@ export const hud = {
     element('panel-other').textContent = panel.other?.button ?? '';
     pressOther = panel.other?.onPress ?? null;
     pressEscape = (panel.other?.deliberate ? null : pressOther) ?? panel.onPress ?? null;
-    openedAt = performance.now();
+    settledAt = performance.now() + (panel.sudden ? SUDDEN_MS : SETTLE_MS);
+    element('panel').classList.toggle('sudden', panel.sudden === true);
     element('controls').hidden = element('volumes').hidden = !panel.controls;
     element('panel').classList.toggle('wide', panel.controls === true);
     element('name-field').hidden = !panel.name;
@@ -180,7 +190,9 @@ export const hud = {
     element('panel-button').textContent = panel.button ?? '';
     element('panel').hidden = false;
     press = panel.onPress ?? null;
-    (element('panel-choices').querySelector('button') ?? element('panel-button')).focus();
+    // Space is the roll, and would press a focused button.
+    if (panel.sudden) element('panel').focus();
+    else (element('panel-choices').querySelector('button') ?? element('panel-button')).focus();
   },
 
   addLine(text: string): void {
@@ -200,7 +212,7 @@ export const hud = {
 };
 
 function close(action: () => void): void {
-  if (performance.now() - openedAt < SETTLE_MS) return;
+  if (performance.now() < settledAt) return;
   press = pressOther = pressEscape = null;
   choices = [];
   element('panel').hidden = true;

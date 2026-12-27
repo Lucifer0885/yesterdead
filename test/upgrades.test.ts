@@ -3,7 +3,7 @@ import { WEAPON_IDS } from '../src/entities/weapons';
 import { Rng } from '../src/logic/rng';
 import { PALETTE } from '../src/textures';
 import { UPGRADE_ICONS } from '../src/upgrade-art';
-import { describe as textAt, fits, gain, ghostKnows, isKeepsake, isUpgrades, listUpgrades, mostOf, offer, splitXp, UPGRADE_IDS, UPGRADES, type UpgradeId, xpFor } from '../src/logic/upgrades';
+import { describe as textAt, fits, gain, ghostKnows, GROWTH, isKeepsake, isUpgrades, listUpgrades, mostOf, offer, splitXp, UPGRADE_IDS, UPGRADES, type UpgradeId, xpFor } from '../src/logic/upgrades';
 
 describe('experience', () => {
   it('drops in whole pieces that add up', () => {
@@ -38,14 +38,25 @@ describe('offers', () => {
           known.push(options[rng.int(0, options.length - 1)]);
           expect(isUpgrades(known)).toBe(true);
         }
-        expect(known.length).toBe((weapon === 'bow' ? 15 : 16) - (run % 2 ? 4 : 0));
+        expect(known.length).toBe((weapon === 'bow' ? 29 : 32) - (run % 2 ? 4 : 0));
       }
     }
   });
 });
 
 describe('levels', () => {
-  it('only go past 1 for upgrades that say what more they do', () => {
+  it('are there for everything on offer, and never for keepsakes', () => {
+    for (const id of UPGRADE_IDS) {
+      if (isKeepsake(id)) expect(mostOf(id, 'grave'), id).toBe(1);
+      else expect(mostOf(id, 'grave'), id).toBeGreaterThanOrEqual(3);
+    }
+    for (const [id, levels] of Object.entries(GROWTH)) {
+      expect(levels.length, id).toBe(mostOf(id as UpgradeId, 'story'));
+      expect(new Set(levels.map((level) => JSON.stringify(level))).size, id).toBe(levels.length);
+    }
+  });
+
+  it('say something different each time', () => {
     for (const id of UPGRADE_IDS) {
       const most = mostOf(id, 'grave');
       expect(mostOf(id, 'story')).toBeLessThanOrEqual(most);
@@ -77,7 +88,7 @@ describe('ghosts and saves', () => {
 
   it('refuses unknown, repeated or endless lists', () => {
     expect(isUpgrades(['heart', 'heart', 'whirl'])).toBe(true);
-    for (const bad of [null, {}, ['laser'], ['whirl', 'whirl'], Array(6).fill('edge'), [['whirl']]]) expect(isUpgrades(bad)).toBe(false);
+    for (const bad of [null, {}, ['laser'], Array(4).fill('whirl'), ['coat', 'coat'], Array(6).fill('edge'), [['whirl']]]) expect(isUpgrades(bad)).toBe(false);
   });
 
   it('shows levels in the list', () => {

@@ -2,7 +2,7 @@ import type * as Phaser from 'phaser';
 import type { Facing } from '../hero-art';
 import { inSwing } from '../logic/hit';
 import type { Intent } from '../logic/intent';
-import { fits, timesTaken, type UpgradeId } from '../logic/upgrades';
+import { fits, GROWTH, type Growing, timesTaken, type UpgradeId } from '../logic/upgrades';
 import { Actor, type Arena, type Side } from './actor';
 import { type Arms, damageAt, WEAPONS, type Weapon } from './weapons';
 
@@ -13,8 +13,6 @@ const ROLL_SPEED = 235;
 const ROLL_MS = 250;
 const THRUST_ARC = 0.8;
 const FULL_CIRCLE = Math.PI * 2;
-const SHOCK_RADIUS = 62;
-const FLURRY_MS = 3000;
 /** After a roll that slipped an attack, the next one is ready this soon after it ends. */
 const REWARD_MS = 60;
 const STRIDE_MS = 95;
@@ -81,6 +79,8 @@ export class Fighter extends Actor {
   /** Riposte: earned by a roll, spent on the next blow. */
   private primed = false;
   private power = 1;
+  /** Follow-through: what the swing after a killing blow is multiplied by. */
+  private momentum = 1;
   private lastRollEnd = -Infinity;
   private flurryUntil = 0;
   private readonly held: Phaser.GameObjects.Image;
@@ -110,6 +110,13 @@ export class Fighter extends Actor {
     return this.upgrades.includes(id) && fits(id, this.arms.id);
   }
 
+  /** What an upgrade does at the level this fighter has it, or null without it. */
+  grown<K extends Growing>(id: K): (typeof GROWTH)[K][number] | null {
+    if (!this.has(id)) return null;
+    const levels: readonly (typeof GROWTH)[K][number][] = GROWTH[id];
+    return levels[Math.min(timesTaken(this.upgrades, id), levels.length) - 1];
+  }
+
   get rolling(): boolean {
     return this.phase === 'roll';
   }
@@ -136,8 +143,11 @@ export class Fighter extends Actor {
 
   /** This fighter just killed something. */
   onKill(): void {
-    if (this.has('flurry')) this.flurryUntil = this.arena.now + FLURRY_MS;
-    if (this.has('follow') && this.phase === 'strike') this.skipRecovery = true;
+    this.flurryUntil = Math.max(this.flurryUntil, this.arena.now + (this.grown('flurry') ?? 0));
+    const follow = this.grown('follow');
+    if (follow === null || this.phase !== 'strike') return;
+    this.skipRecovery = true;
+    this.momentum = follow;
   }
 
   get canRoll(): boolean {
@@ -173,6 +183,7 @@ export class Fighter extends Actor {
   equip(arms: Arms): void {
     this.arms = arms;
     this.held.setTexture(arms.id);
+    this.momentum = 1;
     this.settle();
     this.enter('free', 0);
   }
@@ -196,7 +207,7 @@ export class Fighter extends Actor {
     }
     if (this.phase !== 'free' && now >= this.phaseEnd) this.advance();
     if (this.phase === 'free' && intent.attack) {
-      this.whirling = this.has('whirl') && this.blows % 3 === 2;
+      this.whirling = this.blows % (this.grown('whirl') ?? Infinity) === (this.grown('whirl') ?? 0) - 1;
       this.running = this.has('running') && now - this.lastRollEnd < RUNNING_MS;
       this.enter('windup', this.weapon.windup * this.haste + style.extraWindup);
       this.attacks++;
@@ -248,7 +259,9 @@ export class Fighter extends Actor {
       this.struck.clear();
       this.swingSide *= -1;
       this.blows++;
-      this.power = (this.primed ? 2 : 1) * (this.running ? 2 : 1) * (this.followUp ? 0.6 : 1);
+      this.power = (this.primed ? this.grown('riposte') ?? 2 : 1) * (this.running ? this.grown('running') ?? 2 : 1) *
+        (this.followUp ? this.grown('second') ?? 1 : 1) * this.momentum;
+      this.momentum = 1;
       if (this.primed) {
         this.primed = false;
         this.held.clearTint();
@@ -257,16 +270,18 @@ export class Fighter extends Actor {
         this.loose(weapon.shotSpeed, weapon.knockback);
         this.arena.sfx('bow');
       } else {
-        if (this.has('windblade') && this.blows % 2 === 0) {
+        const wind = this.grown('windblade');
+        if (wind && this.blows % wind.every === 0) {
           this.arena.shoot(this, {
-            texture: 'wind', angle: this.aim, speed: 210, damage: this.softer(0.6), knockback: 90, lifeMs: 430, through: true,
+            texture: 'wind', angle: this.aim, speed: 210, damage: this.softer(wind.share), knockback: 90, lifeMs: 430, through: true,
           });
         }
         this.arena.sfx(this.arms.id === 'hammer' ? 'slam' : weapon.arc > THRUST_ARC ? 'swing' : 'thrust');
       }
     } else if (this.phase === 'strike') {
-      if (this.has('shockwave')) {
-        this.arena.blast(this, SHOCK_RADIUS, this.softer(0.5), 220, this.struck);
+      const shock = this.grown('shockwave');
+      if (shock) {
+        this.arena.blast(this, shock.radius, this.softer(shock.share), 220, this.struck);
         this.arena.shake(0.006);
       }
       if (this.has('second') && !this.followUp) {
@@ -293,11 +308,12 @@ export class Fighter extends Actor {
   }
 
   private loose(speed: number, knockback: number): void {
-    const twin = this.has('twin');
-    for (const spread of twin ? [-0.04, 0.04] : [0]) {
+    const { arrows, share } = this.grown('twin') ?? { arrows: 1, share: 1 };
+    const gain = this.grown('through');
+    for (let i = 0; i < arrows; i++) {
       this.arena.shoot(this, {
-        texture: 'arrow', angle: this.aim + spread, speed, damage: twin ? this.softer(0.65) : this.blow, knockback,
-        bounces: this.has('ricochet') ? 2 : 0, through: this.has('through'),
+        texture: 'arrow', angle: this.aim + (i - (arrows - 1) / 2) * 0.08, speed, damage: arrows > 1 ? this.softer(share) : this.blow, knockback,
+        bounces: this.grown('ricochet') ?? 0, through: gain !== null, gain: gain ?? 1,
       });
     }
   }
@@ -407,9 +423,10 @@ export class Fighter extends Actor {
     const { weapon, aim, progress } = this;
     const reach = weapon.kind === 'melee' ? weapon.reach + 6 : 150;
     const colour = this.options.texture === 'stranger' ? 0xd3a6ea : 0x9fe0dc;
-    if (this.has('shockwave')) {
+    const shock = this.grown('shockwave');
+    if (shock) {
       g.fillStyle(colour, 0.08 + 0.14 * progress);
-      g.fillCircle(this.x, this.y, SHOCK_RADIUS * progress);
+      g.fillCircle(this.x, this.y, shock.radius * progress);
     }
     if (this.whirling) {
       g.fillStyle(colour, 0.15 + 0.25 * progress);

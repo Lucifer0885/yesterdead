@@ -70,7 +70,7 @@ describe('runs', () => {
     const bad = [
       run({ kills: 500 }), run({ floor: 50, seconds: 5 }), run({ kills: 60, seconds: 1 }), run({ floor: 1.5 }), run({ floor: -1 }),
       run({ arms: { id: 'spear', level: 9 } }), run({ arms: { id: 'gun', level: 0 } }), run({ habits: { ...habits, dodge: 7 } }),
-      run({ mode: 'easy' }), run({ upgrades: undefined }), run({ upgrades: ['laser'] }), run({ upgrades: ['second', 'second'] }), run({ kills: 1, upgrades: ['second', 'pin'] }),
+      run({ mode: 'easy' }), run({ upgrades: undefined }), run({ upgrades: ['laser'] }), run({ upgrades: Array(4).fill('second') }), run({ kills: 1, upgrades: ['second', 'pin'] }),
       run({ floor: 1, upgrades: ['pencil', 'hymn'] }),
       run({ id: "x'; DROP TABLE runs" }), run({ player: '' }), run({ killer: '<b>' }), null, [], 'nope',
     ];

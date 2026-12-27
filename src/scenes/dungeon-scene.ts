@@ -108,12 +108,10 @@ const BATTLE_RANGE = 190;
 /** What the ground of each place sounds like underfoot. */
 const STEPS: Record<string, SoundName> = { crypt: 'step', chapel: 'stepWet', garden: 'stepSoft', foundry: 'stepMetal', winter: 'stepSnow' };
 
-const TUMBLE_DAMAGE = 3;
-const SPITE = { radius: 48, damage: 3, knockback: 280 };
+const SPITE_KNOCKBACK = 280;
 const STUN_MS = 1000;
 /** How far behind an enemy a wall may be for Pin. */
 const PIN_RANGE = 20;
-const HARVEST_KILLS = 10;
 /** New flames are seen before they are felt. */
 const KINDLE_MS = 300;
 /** What beating a boss gives back. The last one heals fully. */
@@ -721,7 +719,8 @@ export class DungeonScene extends Phaser.Scene implements Arena {
 
     if (this.spiteful) {
       this.spiteful = false;
-      if (this.hero.alive) this.blast(this.hero, SPITE.radius, SPITE.damage, SPITE.knockback);
+      const spite = this.hero.grown('spite');
+      if (this.hero.alive && spite) this.blast(this.hero, spite.radius, spite.damage, SPITE_KNOCKBACK);
     }
     if (this.bossBeaten) this.bossGone();
     if (this.hero.alive) {
@@ -794,13 +793,14 @@ export class DungeonScene extends Phaser.Scene implements Arena {
       this.tumbled.clear();
       return;
     }
-    if (!hero.has('tumble')) return;
+    const tumble = hero.grown('tumble');
+    if (!tumble) return;
     for (const enemy of this.enemiesOf(hero)) {
       const dx = enemy.x - hero.x;
       const dy = enemy.y - hero.y;
       if (this.tumbled.has(enemy) || this.now < enemy.safeUntil || Math.hypot(dx, dy) > hero.radius + enemy.radius + 3) continue;
       this.tumbled.add(enemy);
-      this.damage(enemy, hero, TUMBLE_DAMAGE, Math.atan2(dy, dx), 260);
+      this.damage(enemy, hero, tumble, Math.atan2(dy, dx), 260);
     }
   }
 
@@ -845,7 +845,7 @@ export class DungeonScene extends Phaser.Scene implements Arena {
         struck.clear();
         shot.angle = hero.aim;
         shot.speed = Math.max(shot.speed, 220);
-        shot.damage = 3;
+        shot.damage = hero.grown('swat') ?? 3;
         image.setRotation(shot.angle);
         this.specks.explode(4, image.x, image.y);
         play('hit');
@@ -873,6 +873,8 @@ export class DungeonScene extends Phaser.Scene implements Arena {
       if (target) {
         struck.add(target);
         this.damage(target, projectile.owner, shot.damage, shot.angle, shot.knockback);
+        // Against the hero a blow counts in hearts, and stays one.
+        if (projectile.owner === hero) shot.damage *= shot.gain ?? 1;
       } else if (touched.includes(hero) && hero.rolling) {
         hero.rolledThrough();
       }
@@ -1161,9 +1163,10 @@ export class DungeonScene extends Phaser.Scene implements Arena {
       if (this.dodges(target)) continue;
       struck.add(target);
       const angle = Math.atan2(dy, dx);
-      const pinned = attacker === this.hero && this.hero.has('pin') && this.wallBehind(target, angle);
-      this.damage(target, attacker, swing.damage * (pinned ? 1.8 : 1), angle, swing.knockback);
-      if (target.alive && (pinned || (attacker === this.hero && this.hero.has('daze')))) target.daze(STUN_MS);
+      const pin = attacker === this.hero && this.wallBehind(target, angle) ? this.hero.grown('pin') : null;
+      const daze = attacker === this.hero ? this.hero.grown('daze') : null;
+      this.damage(target, attacker, swing.damage * (pin ?? 1), angle, swing.knockback);
+      if (target.alive && (pin || daze)) target.daze(daze ?? STUN_MS);
     }
   }
 
@@ -1306,7 +1309,7 @@ export class DungeonScene extends Phaser.Scene implements Arena {
     }
     this.run.kills++;
     this.keepsakes.killed(target);
-    if (this.hero.has('harvest') && this.run.kills % HARVEST_KILLS === 0) this.hero.hp = Math.min(this.hero.maxHp, this.hero.hp + 1);
+    if (this.run.kills % (this.hero.grown('harvest') ?? Infinity) === 0) this.hero.hp = Math.min(this.hero.maxHp, this.hero.hp + 1);
     this.shards.drop(xp, target);
     if (target instanceof Ghost) this.layGhostToRest(target);
     else if (target !== this.boss && Math.random() < HEART_CHANCE) this.drop('heart', target);

@@ -20,6 +20,8 @@ export interface Shot {
   bounces?: number;
   /** Flies on through whatever it hits. */
   through?: boolean;
+  /** Multiplies the damage after each enemy it goes through. */
+  gain?: number;
 }
 
 export interface Swing {

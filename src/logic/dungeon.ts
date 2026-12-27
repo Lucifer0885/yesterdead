@@ -92,7 +92,31 @@ function addPillars(grid: Grid, room: Room, chance: number, rng: Rng): void {
   }
 }
 
-export function generateDungeon(rng: Rng, layout: Layout): Dungeon {
+/** A boss needs at least this much floor, in tiles. */
+export const ARENA = { w: 12, h: 10 };
+
+/** With `arena` set, the room with the stairs is big, square and empty. */
+export function generateDungeon(rng: Rng, layout: Layout, arena = false): Dungeon {
+  for (;;) {
+    const dungeon = tryDungeon(rng, layout, arena);
+    const exit = dungeon.rooms[dungeon.exitRoom];
+    if (!arena || (exit.w >= ARENA.w && exit.h >= ARENA.h)) return dungeon;
+  }
+}
+
+/** The open tiles right outside a room: its doorways. */
+export function doorways(grid: Grid, room: Room): Point[] {
+  const tiles: Point[] = [];
+  for (let y = room.y - 1; y <= room.y + room.h; y++) {
+    for (let x = room.x - 1; x <= room.x + room.w; x++) {
+      const outside = x < room.x || y < room.y || x === room.x + room.w || y === room.y + room.h;
+      if (outside && grid.isOpen(x, y)) tiles.push({ x, y });
+    }
+  }
+  return tiles;
+}
+
+function tryDungeon(rng: Rng, layout: Layout, arena: boolean): Dungeon {
   const grid = new Grid(SIZE, SIZE);
   // Big rooms sometimes land so that few others fit. Then the floor starts over.
   let rooms = placeRooms(rng, layout);
@@ -123,11 +147,6 @@ export function generateDungeon(rng: Rng, layout: Layout): Dungeon {
   // One extra link makes a loop, which gives an escape route.
   carveCorridor(grid, centre(rooms[0]), centre(rooms[rooms.length - 1]), rng.chance(0.5));
 
-  for (const room of rooms) {
-    roughenEdges(grid, room, layout.ragged, rng);
-    addPillars(grid, room, layout.pillars, rng);
-  }
-
   const startRoom = 0;
   const start = centre(rooms[startRoom]);
   const field = distanceField(grid, start);
@@ -140,6 +159,11 @@ export function generateDungeon(rng: Rng, layout: Layout): Dungeon {
       furthest = distance;
       exitRoom = index;
     }
+  });
+  rooms.forEach((room, index) => {
+    if (arena && index === exitRoom) return;
+    roughenEdges(grid, room, layout.ragged, rng);
+    addPillars(grid, room, layout.pillars, rng);
   });
   return { grid, rooms, startRoom, exitRoom };
 }

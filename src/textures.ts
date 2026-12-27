@@ -36,6 +36,10 @@ const PALETTE: Record<string, string> = {
   M: '#7a3357',
   i: '#dbe9f5', // ice
   I: '#5f7fae',
+  j: '#1b3350', // lake water
+  J: '#081120',
+  u: '#4f7fb5', // Wren's coat
+  U: '#35557f',
 };
 
 const HUSK = [
@@ -131,7 +135,7 @@ const GHOST_PALETTE: Record<string, string> = { ...PALETTE, h: '#9fe0dc', C: '#5
 /** Other players' ghosts. */
 const STRANGER_PALETTE: Record<string, string> = { ...PALETTE, h: '#d3a6ea', C: '#8f62b0', b: '#fdf3ff', k: '#3e2356' };
 
-const WREN_PALETTE: Record<string, string> = { ...PALETTE, h: '#4f7fb5', C: '#35557f' };
+const WREN_PALETTE: Record<string, string> = { ...PALETTE, h: PALETTE.u, C: PALETTE.U };
 /** Wren is the younger one, so two rows shorter. */
 const WREN = SPRITES.player.filter((_, row) => row !== 8 && row !== 11);
 
@@ -167,6 +171,15 @@ export function createTextures(scene: Phaser.Scene): void {
   shadow.ctx.fillRect(0, 2, 14, 2);
   shadow.ctx.fillRect(1, 1, 12, 4);
   shadow.texture.refresh();
+
+  // Ice over the stairs, thin enough to see them.
+  const frozen = context(scene, 'frozen', 28, 24);
+  frozen.ctx.fillStyle = 'rgba(143, 184, 232, 0.72)';
+  frozen.ctx.fillRect(2, 0, 24, 24);
+  frozen.ctx.fillRect(0, 2, 28, 20);
+  frozen.ctx.fillStyle = '#dbe9f5';
+  for (const [x, y, w, h] of [[2, 0, 24, 1], [0, 2, 1, 14], [5, 5, 6, 1], [10, 6, 1, 5], [11, 10, 7, 1], [17, 11, 1, 6], [20, 4, 3, 1]]) frozen.ctx.fillRect(x, y, w, h);
+  frozen.texture.refresh();
 
   const speck = context(scene, 'speck', 2, 2);
   speck.ctx.fillStyle = '#ffffff';

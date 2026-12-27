@@ -5,6 +5,7 @@ import { Husk, Ram, Spitter } from './common';
 import { Gravedigger, Pallbearer } from './crypt';
 import { Bellows, Cinder, Slag } from './foundry';
 import { HiredKnife, Hound } from './garden';
+import { Lake } from './lake';
 import { Dancer, Dragger } from './winter';
 
 const KINDS: Record<FoeKind, new (arena: Stage, x: number, y: number, kind: FoeKind, texture?: string) => Foe> = {
@@ -13,7 +14,7 @@ const KINDS: Record<FoeKind, new (arena: Stage, x: number, y: number, kind: FoeK
   mourner: Mourner, chorister: Chorister,
   hound: Hound, hired: HiredKnife,
   slag: Slag, cinder: Cinder, bellows: Bellows,
-  dancer: Dancer, dragger: Dragger,
+  dancer: Dancer, dragger: Dragger, lake: Lake,
 };
 
 /** Husks are the local dead, so they look the part in each place. */

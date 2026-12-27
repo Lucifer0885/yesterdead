@@ -26,8 +26,8 @@ export interface HudState {
   /** 0 just used, 1 ready. */
   rollCharge: number;
   prompt: string;
-  /** The nearest ghost that is awake, with its health from 0 to 1. */
-  ghost: { name: string; health: number; own: boolean } | null;
+  /** The boss you are fighting, or else the nearest ghost that is awake, with its health from 0 to 1. */
+  rival: { name: string; health: number; kind: 'own' | 'stranger' | 'boss' } | null;
 }
 
 interface Choice {
@@ -100,22 +100,22 @@ export const hud = {
     element('place').textContent = state.place;
     element('kills').textContent = state.kills === 1 ? '1 kill' : `${state.kills} kills`;
     element('prompt').textContent = state.prompt;
-    element('ghost').hidden = state.ghost === null;
-    if (state.ghost) {
-      element('ghost').classList.toggle('stranger', !state.ghost.own);
-      element('ghost-name').textContent = state.ghost.name;
-      element('ghost-health').style.width = `${state.ghost.health * 100}%`;
+    element('rival').hidden = state.rival === null;
+    if (state.rival) {
+      element('rival').className = state.rival.kind;
+      element('rival-name').textContent = state.rival.name;
+      element('rival-health').style.width = `${state.rival.health * 100}%`;
     }
   },
 
   /** The day, the place and a line of the story, on arrival. */
-  arrive(day: string, place: string, line: string): void {
+  arrive(day: string, place: string, line: string, ms = 5500): void {
     const title = element('arrival');
     element('arrival-day').textContent = day;
     element('arrival-place').textContent = place;
     element('arrival-line').textContent = line;
     title.getAnimations().forEach((animation) => animation.cancel());
-    title.animate([{ opacity: 0 }, { opacity: 1, offset: 0.08 }, { opacity: 1, offset: 0.85 }, { opacity: 0 }], 5500);
+    title.animate([{ opacity: 0 }, { opacity: 1, offset: 0.08 }, { opacity: 1, offset: 0.85 }, { opacity: 0 }], ms);
   },
 
   /** A line that fades by itself. */

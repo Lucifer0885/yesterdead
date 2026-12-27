@@ -94,6 +94,15 @@ export const NOTES: Note[] = [
 
 export const ENDING_PLACE = 'winter';
 
+/** The lake is waiting on the last stairs, every time. */
+export const BOSS = {
+  arrive: { day: "Nearly nine o'clock", line: "It is wearing Wren's coat. There is nobody in the hood." },
+  beaten: 'The lake goes back outside. The stairs are clear.',
+  wren: 'Somebody is coming down to see what the noise was.',
+  /** Not every note has been found yet. */
+  nobody: 'You call up to the hall, but you have forgotten who you are calling.',
+};
+
 export const ENDING = {
   question: {
     title: "Nearly nine o'clock",

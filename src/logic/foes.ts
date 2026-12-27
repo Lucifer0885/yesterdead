@@ -15,6 +15,8 @@ export interface FoeStats {
   /** Heavy foes are not interrupted by being hit. */
   heavy: boolean;
   xp: number;
+  /** One of a kind, so it goes by its name alone. */
+  boss?: true;
   /** Told once, the first time it is met. The story part is left out of Fresh Grave. */
   story?: string;
   hint?: string;
@@ -71,6 +73,11 @@ export const FOES = {
     name: 'Dragger', hp: 9, radius: 6, speed: 40, attackRange: 118, windup: 620, attack: 380, recovery: 1000, heavy: true, xp: 2,
     story: 'He is here to drag the lake for a girl who is still upstairs.', hint: 'The hook pulls you in. Roll away before the swing.',
   },
+  lake: {
+    name: 'The Lake', hp: 130, radius: 9, speed: 34, attackRange: 400, windup: 500, attack: 200, recovery: 1000, heavy: true, xp: 25, boss: true,
+    story: 'It was promised a girl at nine, and it has come indoors to look for her.',
+    hint: 'The ice breaks where you stand, so keep moving. Hit it while it rests.',
+  },
 } satisfies Record<string, FoeStats>;
 
 export type FoeKind = keyof typeof FOES;
@@ -88,6 +95,12 @@ export const ROSTERS: Record<string, Partial<Record<FoeKind, number>>> = {
 
 /** More than this many of a kind in one room is a slog rather than a fight. */
 const ROOM_LIMIT: Partial<Record<FoeKind, number>> = { chorister: 1, pallbearer: 2, bellows: 2, dancer: 2, dragger: 2, hired: 2, gravedigger: 2 };
+
+/** Who waits at the stairs of a place, if anyone does. */
+export const BOSSES: Record<string, FoeKind | undefined> = { winter: 'lake' };
+
+/** Every time the days start over, a boss has this much more health. */
+export const bossHp = (kind: FoeKind, lap: number): number => Math.round(statsOf(kind).hp * (1 + 0.35 * lap));
 
 export function fillRoom(place: string, count: number, rng: Pick<Rng, 'pick'>): FoeKind[] {
   const roster = ROSTERS[place];

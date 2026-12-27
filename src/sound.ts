@@ -20,6 +20,8 @@ const SOUNDS = {
   wail: ['sine', 620, 330, 0.6, 0.11],
   song: ['triangle', 440, 660, 0.45, 0.09],
   flame: ['sawtooth', 70, 130, 0.5, 0.1],
+  crack: ['square', 1500, 160, 0.16, 0.07],
+  deep: ['sine', 75, 38, 1.3, 0.24],
   level: ['triangle', 330, 990, 0.4, 0.16],
   stairs: ['sine', 330, 90, 0.5, 0.18],
 } satisfies Record<string, Shape>;

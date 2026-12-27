@@ -59,12 +59,12 @@ export abstract class Foe extends Actor {
 
     switch (this.mood) {
       case 'asleep':
-        if (sight.sees && sight.distance < NOTICE_RANGE) this.wake();
+        if (this.notices(sight)) this.wake();
         break;
       case 'hunt':
         if (arena.now >= this.moodEnd && this.wantsToAttack(sight)) {
           this.aim = sight.toHero;
-          this.enter('windup', this.stats.windup);
+          this.enter('windup', this.times.windup);
           arena.sfx('warn');
         } else {
           this.hunt(sight, deltaMs);
@@ -74,7 +74,7 @@ export abstract class Foe extends Actor {
         if (arena.now <= this.moodEnd - this.commitMs) this.aim += angleBetween(this.aim, sight.toHero) * Math.min(1, deltaMs / 90);
         if (arena.now >= this.moodEnd) {
           this.struck.clear();
-          this.enter('attack', this.stats.attack);
+          this.enter('attack', this.times.attack);
           this.release(sight);
         }
         break;
@@ -82,7 +82,7 @@ export abstract class Foe extends Actor {
         this.attack(sight, deltaMs);
         // The attack may have ended itself.
         if (this.mood === 'attack' && arena.now >= this.moodEnd) {
-          this.enter('recover', this.stats.recovery);
+          this.enter('recover', this.times.recovery);
           this.finish();
         }
         break;
@@ -97,6 +97,16 @@ export abstract class Foe extends Actor {
   }
 
   // --- What each kind fills in --------------------------------------------
+
+  /** Whether something sleeping wakes up. */
+  protected notices({ sees, distance }: Sight): boolean {
+    return sees && distance < NOTICE_RANGE;
+  }
+
+  /** How long each part of the coming attack takes. */
+  protected get times(): Pick<FoeStats, 'windup' | 'attack' | 'recovery'> {
+    return this.stats;
+  }
 
   protected wantsToAttack({ sees, distance }: Sight): boolean {
     return sees && distance < this.stats.attackRange;

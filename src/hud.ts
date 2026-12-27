@@ -4,6 +4,8 @@ import { refreshJournalButton } from './journal-view';
 import { nickname } from './online';
 import './save-view';
 import { play, setVolume } from './sound';
+import type { UpgradeId } from './logic/upgrades';
+import { upgradeIcon } from './upgrade-art';
 import { anyKnown } from './upgrades-view';
 import { showView } from './views';
 
@@ -39,6 +41,8 @@ interface Choice {
   title: string;
   kind: string;
   text: string;
+  /** Shows the picture of this upgrade. */
+  icon?: UpgradeId;
   onPick: () => void;
 }
 
@@ -178,6 +182,10 @@ export const hud = {
           part.className = name;
           part.textContent = text;
           button.append(part);
+        }
+        if (choice.icon) {
+          button.classList.add('pictured');
+          button.append(upgradeIcon(choice.icon));
         }
         button.addEventListener('click', () => pick(index));
         return button;

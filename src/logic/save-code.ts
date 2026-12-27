@@ -22,7 +22,7 @@ const count = (n: number, thing: string): string => `${n} ${thing}${n === 1 ? ''
 export function describeStory({ progress, notes, ghosts }: StoryData): string {
   const { growth, upgrades, armory } = progress;
   const keepsakes = upgrades.filter(isKeepsake).length;
-  return `Level ${growth.level}, ${count(upgrades.length - keepsakes, 'upgrade')}, ${keepsakes > 0 ? `${count(keepsakes, 'keepsake')}, ` : ''}${count(Object.keys(armory).length, 'weapon')}, ` +
+  return `Level ${growth.level}, ${count(new Set(upgrades).size - keepsakes, 'upgrade')}, ${keepsakes > 0 ? `${count(keepsakes, 'keepsake')}, ` : ''}${count(Object.keys(armory).length, 'weapon')}, ` +
     `${notes.length} of ${NOTES.length} notes, ${count(Object.keys(ghosts).length, 'ghost')} waiting.`;
 }
 

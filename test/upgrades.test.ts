@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { WEAPON_IDS } from '../src/entities/weapons';
 import { Rng } from '../src/logic/rng';
-import { fits, gain, ghostKnows, isKeepsake, isUpgrades, listUpgrades, offer, splitXp, UPGRADES, type UpgradeId, xpFor } from '../src/logic/upgrades';
+import { PALETTE } from '../src/textures';
+import { UPGRADE_ICONS } from '../src/upgrade-art';
+import { describe as textAt, fits, gain, ghostKnows, isKeepsake, isUpgrades, listUpgrades, mostOf, offer, splitXp, UPGRADE_IDS, UPGRADES, type UpgradeId, xpFor } from '../src/logic/upgrades';
 
 describe('experience', () => {
   it('drops in whole pieces that add up', () => {
@@ -42,6 +44,31 @@ describe('offers', () => {
   });
 });
 
+describe('levels', () => {
+  it('only go past 1 for upgrades that say what more they do', () => {
+    for (const id of UPGRADE_IDS) {
+      const most = mostOf(id, 'grave');
+      expect(mostOf(id, 'story')).toBeLessThanOrEqual(most);
+      const texts = Array.from({ length: most }, (_, i) => textAt(id, i + 1));
+      expect(new Set(texts).size, id).toBe(most);
+    }
+    expect(textAt('edge', 3)).toContain('45%');
+  });
+});
+
+describe('icons', () => {
+  it('are different for every upgrade, fit, and use known colours', () => {
+    expect(new Set(UPGRADE_IDS.map((id) => UPGRADE_ICONS[id].join())).size).toBe(UPGRADE_IDS.length);
+    for (const id of UPGRADE_IDS) {
+      const rows = UPGRADE_ICONS[id];
+      expect(rows.length, id).toBeLessThanOrEqual(14);
+      expect(rows[0].length, id).toBeLessThanOrEqual(14);
+      for (const row of rows) expect(row.length, `${id} ${row}`).toBe(rows[0].length);
+      for (const char of rows.join('').replaceAll('.', '')) expect(PALETTE[char], `${id} ${char}`).toBeDefined();
+    }
+  });
+});
+
 describe('ghosts and saves', () => {
   it('ghosts keep only what they can use', () => {
     expect(ghostKnows(['pencil', 'coat'], 'sword')).toEqual([]);
@@ -53,7 +80,7 @@ describe('ghosts and saves', () => {
     for (const bad of [null, {}, ['laser'], ['whirl', 'whirl'], Array(6).fill('edge'), [['whirl']]]) expect(isUpgrades(bad)).toBe(false);
   });
 
-  it('counts repeats in the list', () => {
-    expect(listUpgrades(['heart', 'whirl', 'heart'])).toBe('Extra heart x2, Whirl');
+  it('shows levels in the list', () => {
+    expect(listUpgrades(['heart', 'whirl', 'heart'])).toBe('Extra heart level 2, Whirl');
   });
 });

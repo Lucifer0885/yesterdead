@@ -21,7 +21,7 @@ import { HabitRecorder } from '../logic/habits';
 import { inSwing } from '../logic/hit';
 import type { Intent } from '../logic/intent';
 import { Rng } from '../logic/rng';
-import { gain, ghostKnows, type Growth, inSentence, kindOf, listUpgrades, offer, openUpgrades, timesTaken, UPGRADES, type UpgradeId, GHOST_XP, xpFor } from '../logic/upgrades';
+import { describe, gain, ghostKnows, type Growth, inSentence, kindOf, listUpgrades, offer, openUpgrades, timesTaken, UPGRADES, type UpgradeId, GHOST_XP, xpFor } from '../logic/upgrades';
 import { fetchGhosts, newId, sendRun, takeGhosts } from '../online';
 import { enterPlace, muffleMusic, play, setMood, type SoundName, toggleMute, unlockSound } from '../sound';
 import { whenStoryChanges } from '../save-view';
@@ -680,8 +680,8 @@ export class DungeonScene extends Phaser.Scene implements Arena {
     this.stopped = true;
     muffleMusic(!this.backdrop);
     this.physics.world.pause();
-    if (this.backdrop) setKnown(storySave.load().upgrades, null);
-    else setKnown(this.run.upgrades, this.hero.arms.id);
+    if (this.backdrop) setKnown(storySave.load().upgrades, null, 'story');
+    else setKnown(this.run.upgrades, this.hero.arms.id, this.run.mode);
     hud.showPanel(panel);
   }
 
@@ -1042,9 +1042,12 @@ export class DungeonScene extends Phaser.Scene implements Arena {
     this.halt({
       title: 'Choose an upgrade',
       lines: run.growth.picks > 1 ? [`You have ${run.growth.picks} to choose.`] : [],
-      choices: options.map((id) => ({
-        title: UPGRADES[id].name, kind: kindOf(id), text: UPGRADES[id].text, onPick: () => this.learn(id),
-      })),
+      choices: options.map((id) => {
+        const level = timesTaken(run.upgrades, id) + 1;
+        return {
+          title: UPGRADES[id].name, kind: level > 1 ? `Level ${level}` : kindOf(id), text: describe(id, level), icon: id, onPick: () => this.learn(id),
+        };
+      }),
       sudden,
       button: 'Later',
       onPress: () => {
@@ -1123,7 +1126,7 @@ export class DungeonScene extends Phaser.Scene implements Arena {
       level: this.run.growth.level,
       xp: this.run.growth.xp / xpFor(this.run.growth.level),
       picks: Math.min(this.picks, this.run.postponed),
-      known: this.run.upgrades.length,
+      known: new Set(this.run.upgrades).size,
       weapon: armsName(this.hero.arms),
       floor: this.run.floor,
       place: this.theme.name,

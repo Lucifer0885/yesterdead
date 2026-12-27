@@ -132,10 +132,35 @@ body:has(#panel:not([hidden])) :is(#messages, #prompt) { visibility: hidden; }
 #save-note { min-height: 1.3em; margin-top: 6px; color: var(--brass); }
 #save-confirm p { margin: 0 0 12px; }
 
-#journal section, #upgrades section { margin-bottom: 22px; }
+#journal section { margin-bottom: 22px; }
 #journal h3, #upgrades h3 { margin: 0 0 6px; color: var(--brass); font-size: 20px; font-weight: 400; }
-#journal h4, #upgrades h4 { margin: 12px 0 2px; font-size: 22px; font-weight: 600; }
+#journal h4 { margin: 12px 0 2px; font-size: 22px; font-weight: 600; }
 #journal p, #upgrades p { margin: 0; }
+
+.upgrade-icon { display: block; image-rendering: pixelated; }
+#upgrades h2 { margin-bottom: 6px; }
+#upgrades-hint { color: var(--stone); }
+#upgrades-list { display: flex; flex-wrap: wrap; gap: 22px 36px; margin-top: 22px; }
+#upgrades .icons { display: flex; flex-wrap: wrap; gap: 10px; }
+#upgrades .away { opacity: 0.55; }
+#panel button.upgrade { position: relative; padding: 6px; background: #2a2138; box-shadow: inset 0 0 0 3px #4a3d5c; cursor: help; }
+#panel button.upgrade.keepsake { box-shadow: inset 0 0 0 3px #4f8583; }
+#panel button.upgrade:is(:hover, :focus-visible) { background: #3a2f48; box-shadow: inset 0 0 0 3px var(--brass); outline: none; }
+.upgrade .upgrade-icon { width: 64px; height: 64px; }
+.upgrade .badge { position: absolute; right: 0; bottom: 0; padding: 0 6px 2px; background: var(--brass); color: var(--night); font-size: 16px; line-height: 1.2; }
+#upgrade-tip {
+  position: fixed;
+  z-index: 1;
+  width: max-content;
+  max-width: min(330px, calc(100vw - 20px));
+  padding: 12px 16px 14px;
+  background: #1f182c;
+  box-shadow: 0 0 0 3px var(--brass), 0 0 0 6px var(--night);
+  pointer-events: none;
+}
+#upgrade-tip strong { display: block; font-size: 22px; font-weight: 600; }
+#upgrade-tip .level { color: var(--brass); }
+#upgrade-tip p { margin-top: 4px; }
 #journal small { display: block; margin-top: 8px; color: var(--stone); font-size: 17px; }
 
 #panel.story h1 { margin-bottom: 18px; color: var(--brass); font-size: 34px; }
@@ -162,13 +187,18 @@ body:has(#panel:not([hidden])) :is(#messages, #prompt) { visibility: hidden; }
   text-align: left;
 }
 #panel-choices button:hover, #panel-choices button:focus-visible { background: #3a2f48; }
+#panel-choices .pictured { grid-template-columns: 26px 52px 1fr auto; column-gap: 12px; }
+#panel-choices .pictured .upgrade-icon { grid-area: 1 / 2 / 3 / 3; align-self: center; width: 48px; height: 48px; }
+#panel-choices .pictured .title { grid-area: 1 / 3; }
+#panel-choices .pictured .kind { grid-area: 1 / 4; }
+#panel-choices .pictured .text { grid-area: 2 / 3 / 3 / 5; }
 #panel-choices .key { grid-row: 1 / 3; align-self: center; color: var(--brass); font-size: 30px; }
 #panel-choices .kind { color: var(--stone); font-size: 17px; }
 #panel-choices .text { grid-column: 2 / 4; font-size: 20px; }
 #panel.choosing #panel-button { background: #3a2f48; }
 #panel.choosing #panel-button:hover { background: #4a3d5c; }
 
-#panel.wide #panel-body { width: min(760px, 100%); }
+#panel.wide #panel-body, #panel-body:has(#upgrades:not([hidden])) { width: min(760px, 100%); }
 #panel.start #panel-choices { grid-template-columns: 1fr 1fr; margin-top: 24px; }
 #panel.start #panel-choices button { align-content: start; background: var(--cloak); }
 #panel.start #panel-choices button:hover, #panel.start #panel-choices button:focus-visible { background: #bf4d39; }

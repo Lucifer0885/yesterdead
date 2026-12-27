@@ -10,8 +10,10 @@ interface Upgrade {
   weapon?: WeaponId;
   /** Works with anything but a bow. */
   melee?: true;
-  /** Can be taken this many times. Once if missing. */
+  /** How many levels it has, one for each time it is taken. One if missing. */
   max?: number;
+  /** What it does from level 2 on, all levels together. */
+  grown?: (level: number) => string;
   /** The limit in Story, where it would otherwise pile up for good. */
   storyMax?: number;
   /** Ghosts use it too. The others would hurt without a warning, or mean nothing to a ghost. */
@@ -38,8 +40,8 @@ export const UPGRADES = {
   tumble: { name: 'Tumble', text: 'Rolling into enemies hurts them and knocks them away.' },
   harvest: { name: 'Harvest', text: 'Every tenth kill gives you a heart.' },
   spite: { name: 'Spite', text: 'When you are hit, everything near you is hurt and thrown back.' },
-  heart: { name: 'Extra heart', text: 'You can hold one more heart, and it comes full.', max: 3, storyMax: 2, ghost: true },
-  edge: { name: 'Sharper edge', text: 'All your attacks do 15% more damage.', max: 5, storyMax: 2 },
+  heart: { name: 'Extra heart', text: 'You can hold one more heart, and it comes full.', grown: (level: number) => `You can hold ${level} more hearts than you started with.`, max: 3, storyMax: 2, ghost: true },
+  edge: { name: 'Sharper edge', text: 'All your attacks do 15% more damage.', grown: (level: number) => `All your attacks do ${15 * level}% more damage in total.`, max: 5, storyMax: 2 },
   pencil: { name: 'The Sexton\'s pencil', text: 'A gravestone comes up where each enemy falls, and hurts the others beside it.', keepsake: true },
   hymn: { name: 'The second hymn', text: 'It shields you from one hit, then takes 30 seconds to come back. A pale ring shows it is ready.', keepsake: true },
   shadow: { name: 'The other half', text: 'When you roll, your shadow stays behind and strikes whoever is near it. It needs 2 seconds between strikes.', keepsake: true },
@@ -52,6 +54,18 @@ export const UPGRADE_IDS = Object.keys(UPGRADES) as UpgradeId[];
 const about = (id: UpgradeId): Upgrade => UPGRADES[id];
 
 export const timesTaken = (known: readonly UpgradeId[], id: UpgradeId): number => known.filter((other) => other === id).length;
+
+/** The highest level it can reach. */
+export function mostOf(id: UpgradeId, mode: Mode): number {
+  const { max = 1, storyMax = max } = about(id);
+  return mode === 'story' ? storyMax : max;
+}
+
+/** What it does at this level. */
+export function describe(id: UpgradeId, level: number): string {
+  const { text, grown } = about(id);
+  return level > 1 && grown ? grown(level) : text;
+}
 
 /** Whether an upgrade does anything with this weapon in hand. */
 export function fits(id: UpgradeId, weapon: WeaponId): boolean {
@@ -74,19 +88,18 @@ export const ghostKnows = (known: readonly UpgradeId[], weapon: WeaponId): Upgra
 /** The name as it reads in the middle of a sentence. */
 export const inSentence = (id: UpgradeId): string => UPGRADES[id].name.replace(/^(The|A)\b/, (word) => word.toLowerCase());
 
-/** Names, with a count for the ones taken more than once. */
+/** Names, with the level of the ones past their first. */
 export function listUpgrades(known: readonly UpgradeId[]): string {
   return [...new Set(known)].map((id) => {
     const times = timesTaken(known, id);
-    return times > 1 ? `${UPGRADES[id].name} x${times}` : UPGRADES[id].name;
+    return times > 1 ? `${UPGRADES[id].name} level ${times}` : UPGRADES[id].name;
   }).join(', ');
 }
 
 /** Everything still to learn with this weapon in hand. */
 export function openUpgrades(known: readonly UpgradeId[], weapon: WeaponId, mode: Mode): UpgradeId[] {
   return UPGRADE_IDS.filter((id) => {
-    const { max = 1, storyMax = max, keepsake } = about(id);
-    return !keepsake && fits(id, weapon) && timesTaken(known, id) < (mode === 'story' ? storyMax : max);
+    return !isKeepsake(id) && fits(id, weapon) && timesTaken(known, id) < mostOf(id, mode);
   });
 }
 

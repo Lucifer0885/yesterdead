@@ -2,7 +2,7 @@ import type * as Phaser from 'phaser';
 import { FOE_SPRITES, HUSK_COLOURS, KEEPSAKE_SPRITES } from './foe-art';
 import { GHOST_COLOURS, HERO_COLOURS, HERO_FRAMES, HERO_HEIGHT, HERO_WIDTH, STRANGER_COLOURS, WREN, WREN_COLOURS } from './hero-art';
 
-const PALETTE: Record<string, string> = {
+export const PALETTE: Record<string, string> = {
   h: '#a8402f', // red cloth, and hearts
   C: '#6d2430',
   b: '#efe3c8', // bone

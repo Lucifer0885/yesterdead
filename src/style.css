@@ -159,17 +159,20 @@ body:has(#panel:not([hidden])) :is(#messages, #prompt) { visibility: hidden; }
 #panel.choosing #panel-button { background: #3a2f48; }
 #panel.choosing #panel-button:hover { background: #4a3d5c; }
 
-#panel.start #panel-body { width: min(760px, 100%); }
+#panel.wide #panel-body { width: min(760px, 100%); }
 #panel.start #panel-choices { grid-template-columns: 1fr 1fr; margin-top: 24px; }
 #panel.start #panel-choices button { align-content: start; background: var(--cloak); }
 #panel.start #panel-choices button:hover, #panel.start #panel-choices button:focus-visible { background: #bf4d39; }
 #panel.start #panel-choices .title { font-size: 28px; }
 #panel.start #panel-choices .kind { color: var(--bone); }
-#panel.start #controls { grid-template-columns: max-content 1fr max-content 1fr; }
+#panel.wide #controls { grid-template-columns: max-content 1.35fr max-content 1fr; margin-top: 18px; font-size: 18px; }
 @media (max-width: 720px) {
   #panel.start #panel-choices { grid-template-columns: 1fr; }
-  #panel.start #controls { grid-template-columns: max-content 1fr; }
+  #panel.wide #controls { grid-template-columns: max-content 1fr; }
 }
 #panel.start h1 { font-size: clamp(40px, 8vw, 60px); }
-#panel.start #controls { margin-top: 18px; font-size: 18px; }
+#volumes { display: flex; flex-wrap: wrap; gap: 8px 36px; margin-top: 18px; }
+#volumes label { display: flex; align-items: center; gap: 12px; }
+#volumes input { width: 170px; margin: 0; accent-color: var(--brass); }
+#volumes input:focus-visible { outline: 3px solid var(--bone); outline-offset: 3px; }
 #panel.start .buttons { margin-top: 20px; }

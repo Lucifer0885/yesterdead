@@ -78,8 +78,9 @@ export abstract class Actor extends Phaser.Physics.Arcade.Sprite {
     readonly displayName: string,
     public maxHp: number,
     readonly radius: number,
+    frame?: string,
   ) {
-    super(arena, x, y, texture);
+    super(arena, x, y, texture, frame);
     this.hp = maxHp;
     arena.add.existing(this);
     arena.physics.add.existing(this);

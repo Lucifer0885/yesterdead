@@ -10,7 +10,7 @@ import { type Arms, WEAPONS } from './weapons';
 
 /** Same moves as the player, but slowed enough to be read and answered. */
 const GHOST_STYLE: FighterStyle = {
-  speed: 0.8, extraWindup: 290, commitMs: 150, recovery: 1.6, rollCooldown: 1000, safeAfterHit: 120,
+  speed: 0.8, extraWindup: 290, commitMs: 150, recovery: 1.6, rollCooldown: 1500, safeAfterHit: 120,
 };
 const NOTICE_RANGE = 150;
 /** Left alone this long, your own ghost comes looking for you. */

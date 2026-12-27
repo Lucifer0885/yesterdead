@@ -57,12 +57,16 @@
         <dl id="controls" hidden>
           <dt>WASD</dt><dd>Move</dd>
           <dt>Mouse</dt><dd>Aim, hold left to attack</dd>
-          <dt>Space</dt><dd>Roll through attacks</dd>
+          <dt>Space</dt><dd>Roll. Go through an attack and it is ready again</dd>
           <dt>E</dt><dd>Take, read, talk, go down</dd>
           <dt>Q</dt><dd>Choose an upgrade</dd>
           <dt>Esc</dt><dd>Pause</dd>
           <dt>M</dt><dd>Mute</dd>
         </dl>
+        <div id="volumes" hidden>
+          <label>Music <input id="volume-music" type="range" min="0" max="100" step="5" /></label>
+          <label>Effects <input id="volume-effects" type="range" min="0" max="100" step="5" /></label>
+        </div>
         <div class="buttons">
           <button id="panel-button" type="button"></button>
           <button id="panel-other" class="quiet" type="button" hidden></button>

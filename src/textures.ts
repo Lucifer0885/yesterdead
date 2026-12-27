@@ -1,8 +1,9 @@
 import type * as Phaser from 'phaser';
 import { FOE_SPRITES, HUSK_COLOURS, KEEPSAKE_SPRITES } from './foe-art';
+import { GHOST_COLOURS, HERO_COLOURS, HERO_FRAMES, HERO_HEIGHT, HERO_WIDTH, STRANGER_COLOURS, WREN, WREN_COLOURS } from './hero-art';
 
 const PALETTE: Record<string, string> = {
-  h: '#a8402f', // player's cloak
+  h: '#a8402f', // red cloth, and hearts
   C: '#6d2430',
   b: '#efe3c8', // bone
   k: '#1b1420',
@@ -59,22 +60,6 @@ const HUSK = [
 ];
 
 const SPRITES: Record<string, string[]> = {
-  player: [
-    '....hhhh....',
-    '...hhhhhh...',
-    '..hhhhhhhh..',
-    '..hhbbbbhh..',
-    '..hbkbbkbh..',
-    '..hbbbbbbh..',
-    '...hbbbbh...',
-    '..hhhhhhhh..',
-    '.hhhhhhhhhh.',
-    '.hChhhhhhCh.',
-    '.hChhhhhhCh.',
-    '..hhhhhhhh..',
-    '..CCCCCCCC..',
-    '...kk..kk...',
-  ],
   spitter: [
     '....vvvv....',
     '..vvvvvvvv..',
@@ -129,26 +114,17 @@ function context(scene: Phaser.Scene, key: string, width: number, height: number
   return { texture, ctx: texture.getContext() };
 }
 
-/** The player's own shape, drained of colour. */
-const GHOST_PALETTE: Record<string, string> = { ...PALETTE, h: '#9fe0dc', C: '#5fa9b0', b: '#f2fffb', k: '#23505c' };
-
-/** Other players' ghosts. */
-const STRANGER_PALETTE: Record<string, string> = { ...PALETTE, h: '#d3a6ea', C: '#8f62b0', b: '#fdf3ff', k: '#3e2356' };
-
-const WREN_PALETTE: Record<string, string> = { ...PALETTE, h: PALETTE.u, C: PALETTE.U };
-/** Wren is the younger one, so two rows shorter. */
-const WREN = SPRITES.player.filter((_, row) => row !== 8 && row !== 11);
-
 type Art = [rows: string[], palette: Record<string, string>];
 
 const ART: Record<string, Art> = {
   ...Object.fromEntries(Object.entries({ ...SPRITES, ...FOE_SPRITES }).map(([key, rows]): [string, Art] => [key, [rows, PALETTE]])),
   ...Object.fromEntries(Object.entries(HUSK_COLOURS).map(([place, [g, G, r, R]]): [string, Art] => [`husk-${place}`, [HUSK, { ...PALETTE, g, G, r, R }]])),
   ...Object.fromEntries(Object.entries(KEEPSAKE_SPRITES).map(([id, rows]): [string, Art] => [`keepsake-${id}`, [rows, PALETTE]])),
-  ghost: [SPRITES.player, GHOST_PALETTE],
-  stranger: [SPRITES.player, STRANGER_PALETTE],
-  wren: [WREN, WREN_PALETTE],
+  wren: [WREN, WREN_COLOURS],
 };
+
+/** Each has every frame of the hero, side by side. */
+const FIGURES: Record<string, Record<string, string>> = { player: HERO_COLOURS, ghost: GHOST_COLOURS, stranger: STRANGER_COLOURS };
 
 type Rect = [x: number, y: number, w: number, h: number];
 
@@ -184,18 +160,33 @@ const LOCKS: Record<string, [colour: string, ...rects: Rect[]][]> = {
   ],
 };
 
+function paint(ctx: CanvasRenderingContext2D, key: string, rows: string[], palette: Record<string, string>, left: number): void {
+  const width = rows[0].length;
+  rows.forEach((row, y) => {
+    if (row.length !== width) throw new Error(`Sprite ${key}, row ${y}: ${row.length} wide, expected ${width}`);
+    [...row].forEach((char, x) => {
+      if (char === '.') return;
+      if (!palette[char]) throw new Error(`Sprite ${key} uses an unknown colour, ${char}`);
+      ctx.fillStyle = palette[char];
+      ctx.fillRect(left + x, y, 1, 1);
+    });
+  });
+}
+
 export function createTextures(scene: Phaser.Scene): void {
   for (const [key, [rows, palette]] of Object.entries(ART)) {
     const width = rows[0].length;
     const { texture, ctx } = context(scene, key, width, rows.length);
-    rows.forEach((row, y) => {
-      if (row.length !== width) throw new Error(`Sprite ${key}, row ${y}: ${row.length} wide, expected ${width}`);
-      [...row].forEach((char, x) => {
-        if (char === '.') return;
-        if (!palette[char]) throw new Error(`Sprite ${key} uses an unknown colour, ${char}`);
-        ctx.fillStyle = palette[char];
-        ctx.fillRect(x, y, 1, 1);
-      });
+    paint(ctx, key, rows, palette, 0);
+    texture.refresh();
+  }
+
+  const frames = Object.entries(HERO_FRAMES);
+  for (const [key, palette] of Object.entries(FIGURES)) {
+    const { texture, ctx } = context(scene, key, HERO_WIDTH * frames.length, HERO_HEIGHT);
+    frames.forEach(([name, rows], index) => {
+      paint(ctx, `${key} ${name}`, rows, palette, index * HERO_WIDTH);
+      texture.add(name, 0, index * HERO_WIDTH, 0, HERO_WIDTH, HERO_HEIGHT);
     });
     texture.refresh();
   }

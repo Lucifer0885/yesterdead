@@ -21,7 +21,7 @@ import type { Intent } from '../logic/intent';
 import { Rng } from '../logic/rng';
 import { gain, ghostKnows, type Growth, inSentence, isKeepsake, kindOf, listUpgrades, offer, openUpgrades, timesTaken, UPGRADES, type UpgradeId, GHOST_XP, xpFor } from '../logic/upgrades';
 import { fetchGhosts, newId, sendRun, takeGhosts } from '../online';
-import { play, type SoundName, toggleMute, unlockSound } from '../sound';
+import { enterPlace, muffleMusic, play, setMood, type SoundName, toggleMute, unlockSound } from '../sound';
 import { whenStoryChanges } from '../save-view';
 import { graveyards, journal, met, storySave } from '../saves';
 import { bossWordsFor, chapterFor, ENDING, ENDING_PLACE, NOBODY_COMES, type Note, NOTES, WREN_COMES } from '../story';
@@ -89,8 +89,12 @@ const WORLD_VIEW = { width: 330, height: 210 };
 const FIGHT_RANGE = 150;
 /** A roll this recent counts as dodging an attack. */
 const DODGE_MS = 400;
+/** Awake enemies this close make it a fight, as far as the music is concerned. */
+const BATTLE_RANGE = 190;
+/** What the ground of each place sounds like underfoot. */
+const STEPS: Record<string, SoundName> = { crypt: 'step', chapel: 'stepWet', garden: 'stepSoft', foundry: 'stepMetal', winter: 'stepSnow' };
 
-const TUMBLE_DAMAGE = 2;
+const TUMBLE_DAMAGE = 3;
 const SPITE = { radius: 48, damage: 3, knockback: 280 };
 const STUN_MS = 1000;
 /** How far behind an enemy a wall may be for Pin. */
@@ -249,6 +253,8 @@ export class DungeonScene extends Phaser.Scene implements Arena {
     this.setUpInput();
     this.setUpCamera();
     this.refreshHud();
+    enterPlace(this.theme.id, this.backdrop);
+    muffleMusic(false);
     if (this.backdrop) this.showStart();
     else this.announceArrival();
   }
@@ -510,8 +516,14 @@ export class DungeonScene extends Phaser.Scene implements Arena {
     const keyboard = this.input.keyboard;
     if (!keyboard) throw new Error('This game needs a keyboard');
     this.keys = keyboard.addKeys('W,A,S,D,UP,LEFT,DOWN,RIGHT') as typeof this.keys;
-    keyboard.on('keydown-SPACE', () => {
+    keyboard.on('keydown-SPACE', (event: KeyboardEvent) => {
+      // Holding the key must not roll again and again.
+      if (event.repeat || this.stopped) return;
       this.rollWantedUntil = this.now + BUFFER_MS;
+      if (this.hero.alive && this.hero.msToRoll > BUFFER_MS) {
+        hud.denyRoll();
+        play('deny');
+      }
     });
     keyboard.on('keydown-E', () => {
       if (!this.stopped) this.use();
@@ -608,6 +620,7 @@ export class DungeonScene extends Phaser.Scene implements Arena {
 
   private halt(panel: Parameters<typeof hud.showPanel>[0]): void {
     this.stopped = true;
+    muffleMusic(!this.backdrop);
     this.physics.world.pause();
     carrying(this.backdrop ? storySave.load().upgrades : this.run.upgrades);
     hud.showPanel(panel);
@@ -615,6 +628,7 @@ export class DungeonScene extends Phaser.Scene implements Arena {
 
   private resumePlay(): void {
     unlockSound();
+    muffleMusic(false);
     this.stopped = false;
     this.physics.world.resume();
   }
@@ -674,6 +688,8 @@ export class DungeonScene extends Phaser.Scene implements Arena {
     if (this.over) return;
     this.introduce();
     this.collectHearts();
+    const near = [...this.foes, ...this.ghosts].some((foe) => foe.awake && Math.hypot(foe.x - this.hero.x, foe.y - this.hero.y) < BATTLE_RANGE);
+    setMood(this.boss?.awake ? 2 : near ? 1 : 0);
 
     this.ground.clear();
     this.drawFires();
@@ -682,6 +698,7 @@ export class DungeonScene extends Phaser.Scene implements Arena {
     for (const ghost of this.ghosts) ghost.drawWarning(this.ground);
     this.trails.clear();
     this.hero.drawTrail(this.trails);
+    this.hero.drawRecharge(this.trails);
     for (const ghost of this.ghosts) ghost.drawTrail(this.trails);
     this.darkness.setPosition(this.hero.x, this.hero.y);
     this.refreshHud();
@@ -1120,7 +1137,7 @@ export class DungeonScene extends Phaser.Scene implements Arena {
   }
 
   sfx(name: SoundName): void {
-    play(name);
+    play(name === 'step' ? STEPS[this.theme.id] : name);
   }
 
   shake(strength: number): void {
@@ -1181,7 +1198,7 @@ export class DungeonScene extends Phaser.Scene implements Arena {
     this.hitStop(target.alive ? 35 : 60);
     if (target.alive) {
       if (by === 'blow') this.keepsakes.landed(target);
-      play('hit');
+      play(by === 'blow' && attacker === this.hero && this.hero.arms.id === 'hammer' ? 'thud' : 'hit');
       target.onHurt();
       return;
     }
@@ -1259,7 +1276,7 @@ export class DungeonScene extends Phaser.Scene implements Arena {
     this.over = true;
     const legacy = this.leaveGhost(killer);
     this.refreshHud();
-    this.hero.setVelocity(0, 0).setAngle(90);
+    this.hero.collapse();
     const culprit = killer instanceof Ghost ? (killer.owner ? killer.displayName : 'Your own ghost') : killer instanceof Foe && statsOf(killer.kind).boss ? killer.displayName
         : `A ${killer.displayName.toLowerCase()}`;
     const { floor, kills } = this.run;

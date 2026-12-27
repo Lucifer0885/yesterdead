@@ -1,7 +1,9 @@
+import { type Channel, volumeOf } from './audio/volumes';
 import './board';
 import { refreshJournalButton } from './journal-view';
 import { nickname } from './online';
 import './save-view';
+import { play, setVolume } from './sound';
 import { showView } from './views';
 
 /** Text and hearts sit in HTML above the canvas, so they stay sharp at any zoom. */
@@ -126,6 +128,11 @@ export const hud = {
     line.animate([{ opacity: 0 }, { opacity: 1, offset: 0.08 }, { opacity: 1, offset: 0.85 }, { opacity: 0 }], 5000);
   },
 
+  /** Space was pressed too early. */
+  denyRoll(): void {
+    element('roll').animate([0, -4, 4, -3, 0].map((x) => ({ transform: `translateX(${x}px)` })), 180);
+  },
+
   hurt(): void {
     element('hurt').animate([{ opacity: 0.55 }, { opacity: 0 }], 350);
   },
@@ -166,7 +173,8 @@ export const hud = {
     pressOther = panel.other?.onPress ?? null;
     pressEscape = (panel.other?.deliberate ? null : pressOther) ?? panel.onPress ?? null;
     openedAt = performance.now();
-    element('controls').hidden = !panel.controls;
+    element('controls').hidden = element('volumes').hidden = !panel.controls;
+    element('panel').classList.toggle('wide', panel.controls === true);
     element('name-field').hidden = !panel.name;
     element('panel-button').hidden = panel.button === undefined;
     element('panel-button').textContent = panel.button ?? '';
@@ -211,6 +219,19 @@ document.addEventListener('keydown', (event) => {
 
 element('panel-button').addEventListener('click', () => hud.pressPanel());
 element('panel-other').addEventListener('click', () => hud.pressPanel('other'));
+
+for (const channel of ['music', 'effects'] satisfies Channel[]) {
+  const slider = element<HTMLInputElement>(`volume-${channel}`);
+  slider.value = String(volumeOf(channel) * 100);
+  slider.addEventListener('input', () => setVolume(channel, slider.valueAsNumber / 100));
+  slider.addEventListener('change', () => {
+    if (channel === 'effects') play('hit');
+  });
+  // Arrow keys move the slider, not the hero.
+  slider.addEventListener('keydown', (event) => {
+    if (event.key.startsWith('Arrow')) event.stopPropagation();
+  });
+}
 
 const nameInput = element<HTMLInputElement>('name');
 nameInput.value = nickname.get();

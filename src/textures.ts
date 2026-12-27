@@ -1,11 +1,12 @@
 import type * as Phaser from 'phaser';
+import { FOE_SPRITES, HUSK_COLOURS } from './foe-art';
 
 const PALETTE: Record<string, string> = {
   h: '#a8402f', // player's cloak
   C: '#6d2430',
   b: '#efe3c8', // bone
   k: '#1b1420',
-  g: '#7f9a62', // husk
+  g: '#7f9a62',
   G: '#506844',
   r: '#5b4a56',
   R: '#3f3341',
@@ -18,7 +19,40 @@ const PALETTE: Record<string, string> = {
   s: '#c9d1d6', // steel
   S: '#87929c',
   n: '#7a5236', // wood
+  p: '#c4cdb8', // dead skin
+  d: '#2a2430', // funeral black
+  D: '#17131d',
+  q: '#6f93a0', // face behind a veil
+  t: '#8fd0cf', // chapel water
+  T: '#3f7f80',
+  e: '#9a7650', // earth and fur
+  E: '#5f4531',
+  l: '#9cc45a', // growing things
+  L: '#3f5a34',
+  f: '#f08a3c', // hot metal
+  F: '#c2431f',
+  c: '#4a3a3c', // crust
+  m: '#c25a86', // party clothes
+  M: '#7a3357',
+  i: '#dbe9f5', // ice
+  I: '#5f7fae',
 };
+
+const HUSK = [
+  '...gggggg...',
+  '..gggggggg..',
+  '..gyyggyyg..',
+  '..gykggykg..',
+  '..gggggggg..',
+  '...gGkkGg...',
+  '..rrrrrrrr..',
+  '.grrrrrrrrg.',
+  '.grrrRRrrrg.',
+  '.g.rrRRrr.g.',
+  '...rrrrrr...',
+  '...GG..GG...',
+  '...GG..GG...',
+];
 
 const SPRITES: Record<string, string[]> = {
   player: [
@@ -36,21 +70,6 @@ const SPRITES: Record<string, string[]> = {
     '..hhhhhhhh..',
     '..CCCCCCCC..',
     '...kk..kk...',
-  ],
-  husk: [
-    '...gggggg...',
-    '..gggggggg..',
-    '..gyyggyyg..',
-    '..gykggykg..',
-    '..gggggggg..',
-    '...gGkkGg...',
-    '..rrrrrrrr..',
-    '.grrrrrrrrg.',
-    '.grrrRRrrrg.',
-    '.g.rrRRrr.g.',
-    '...rrrrrr...',
-    '...GG..GG...',
-    '...GG..GG...',
   ],
   spitter: [
     '....vvvv....',
@@ -116,15 +135,25 @@ const WREN_PALETTE: Record<string, string> = { ...PALETTE, h: '#4f7fb5', C: '#35
 /** Wren is the younger one, so two rows shorter. */
 const WREN = SPRITES.player.filter((_, row) => row !== 8 && row !== 11);
 
+type Art = [rows: string[], palette: Record<string, string>];
+
+const ART: Record<string, Art> = {
+  ...Object.fromEntries(Object.entries({ ...SPRITES, ...FOE_SPRITES }).map(([key, rows]): [string, Art] => [key, [rows, PALETTE]])),
+  ...Object.fromEntries(Object.entries(HUSK_COLOURS).map(([place, [g, G, r, R]]): [string, Art] => [`husk-${place}`, [HUSK, { ...PALETTE, g, G, r, R }]])),
+  ghost: [SPRITES.player, GHOST_PALETTE],
+  stranger: [SPRITES.player, STRANGER_PALETTE],
+  wren: [WREN, WREN_PALETTE],
+};
+
 export function createTextures(scene: Phaser.Scene): void {
-  for (const [key, rows] of Object.entries({ ...SPRITES, ghost: SPRITES.player, stranger: SPRITES.player, wren: WREN })) {
-    const palette = key === 'ghost' ? GHOST_PALETTE : key === 'stranger' ? STRANGER_PALETTE : key === 'wren' ? WREN_PALETTE : PALETTE;
+  for (const [key, [rows, palette]] of Object.entries(ART)) {
     const width = rows[0].length;
     const { texture, ctx } = context(scene, key, width, rows.length);
     rows.forEach((row, y) => {
       if (row.length !== width) throw new Error(`Sprite ${key}, row ${y}: ${row.length} wide, expected ${width}`);
       [...row].forEach((char, x) => {
         if (char === '.') return;
+        if (!palette[char]) throw new Error(`Sprite ${key} uses an unknown colour, ${char}`);
         ctx.fillStyle = palette[char];
         ctx.fillRect(x, y, 1, 1);
       });

@@ -1,121 +1,172 @@
 import type * as Phaser from 'phaser';
+import { type FoeKind, type FoeStats, statsOf } from '../logic/foes';
 import { angleBetween } from '../logic/hit';
 import { Actor, type Arena } from './actor';
 
-export type FoeKind = 'husk' | 'spitter' | 'ram';
-
-interface FoeStats {
-  name: string;
-  hp: number;
-  radius: number;
-  speed: number;
-  /** Starts an attack when the hero is visible and this close. */
-  attackRange: number;
-  windup: number;
-  attack: number;
-  recovery: number;
-  /** Heavy foes are not interrupted by being hit. */
-  heavy: boolean;
-}
-
-export const FOES: Record<FoeKind, FoeStats> = {
-  husk: { name: 'Husk', hp: 6, radius: 5, speed: 52, attackRange: 28, windup: 400, attack: 170, recovery: 520, heavy: false },
-  spitter: { name: 'Spitter', hp: 4, radius: 5, speed: 44, attackRange: 135, windup: 550, attack: 60, recovery: 1100, heavy: false },
-  ram: { name: 'Ram', hp: 12, radius: 6, speed: 34, attackRange: 115, windup: 700, attack: 750, recovery: 600, heavy: true },
-};
-
-const NOTICE_RANGE = 150;
-const CHARGE_SPEED = 265;
-const WALL_STUN_MS = 1300;
-const STAGGER_MS = 220;
-
+export type Stage = Arena & Phaser.Scene;
 type Mood = 'asleep' | 'hunt' | 'windup' | 'attack' | 'recover';
 
-export class Foe extends Actor {
-  private mood: Mood = 'asleep';
-  private moodStart = 0;
-  private moodEnd = 0;
-  private aim = 0;
-  private strafe = Math.random() < 0.5 ? 1 : -1;
-  private struck = new Set<Actor>();
-  private readonly stats: FoeStats;
+/** Where the hero is, seen from a foe. */
+export interface Sight {
+  toHero: number;
+  distance: number;
+  sees: boolean;
+}
 
-  constructor(arena: Arena & Phaser.Scene, x: number, y: number, readonly kind: FoeKind) {
-    const stats = FOES[kind];
-    super(arena, x, y, kind, 'foe', stats.name, stats.hp, stats.radius);
+const NOTICE_RANGE = 150;
+const STAGGER_MS = 220;
+/** The colour of every warning, so it is learned once. */
+export const WARNING = 0xf0b541;
+
+/**
+ * Sleeps, hunts, warns, attacks and rests, in that order. Each kind fills in
+ * its own attack; every one of them shows a warning before it can hurt.
+ */
+export abstract class Foe extends Actor {
+  protected mood: Mood = 'asleep';
+  protected moodStart = 0;
+  protected moodEnd = 0;
+  protected aim = 0;
+  protected strafe = Math.random() < 0.5 ? 1 : -1;
+  protected readonly struck = new Set<Actor>();
+  protected readonly stats: FoeStats;
+  /** Aim locks this long before the attack, which is the moment to dodge. */
+  protected readonly commitMs: number = 160;
+  /** A hymn protects it from the next hit. */
+  warded = false;
+  private vx = 0;
+  private vy = 0;
+
+  constructor(arena: Stage, x: number, y: number, readonly kind: FoeKind, texture: string = kind) {
+    const stats = statsOf(kind);
+    super(arena, x, y, texture, 'foe', stats.name, stats.hp, stats.radius);
     this.stats = stats;
   }
 
+  get awake(): boolean {
+    return this.mood !== 'asleep';
+  }
+
   think(deltaMs: number): void {
-    const { arena, stats } = this;
-    const hero = arena.hero;
-    const toHero = Math.atan2(hero.y - this.y, hero.x - this.x);
-    const distance = Math.hypot(hero.x - this.x, hero.y - this.y);
-    const sees = arena.canSee(this, hero);
-    let vx = 0;
-    let vy = 0;
-    const go = (angle: number, speed: number) => {
-      vx = Math.cos(angle) * speed;
-      vy = Math.sin(angle) * speed;
+    const { arena } = this;
+    const { hero } = arena;
+    const sight: Sight = {
+      toHero: Math.atan2(hero.y - this.y, hero.x - this.x),
+      distance: Math.hypot(hero.x - this.x, hero.y - this.y),
+      sees: arena.canSee(this, hero),
     };
+    this.vx = this.vy = 0;
 
     switch (this.mood) {
       case 'asleep':
-        if (sees && distance < NOTICE_RANGE) this.wake();
+        if (sight.sees && sight.distance < NOTICE_RANGE) this.wake();
         break;
-
       case 'hunt':
-        if (sees && distance < stats.attackRange && arena.now >= this.moodEnd) {
-          this.aim = toHero;
-          this.enter('windup', stats.windup);
+        if (arena.now >= this.moodEnd && this.wantsToAttack(sight)) {
+          this.aim = sight.toHero;
+          this.enter('windup', this.stats.windup);
           arena.sfx('warn');
-        } else if (this.kind === 'spitter' && sees && distance < 95) {
-          // Backs away while circling, rather than standing still.
-          go(toHero + Math.PI - 0.9 * this.strafe, stats.speed);
-          if (!this.body.blocked.none) this.strafe *= -1;
         } else {
-          go(this.wayToHero(), stats.speed);
+          this.hunt(sight, deltaMs);
         }
         break;
-
-      case 'windup': {
-        // Keeps turning at first, then commits, which is the moment to dodge.
-        const committed = arena.now > this.moodEnd - (this.kind === 'ram' ? 260 : 160);
-        if (!committed) this.aim += angleBetween(this.aim, toHero) * Math.min(1, deltaMs / 90);
-        if (arena.now >= this.moodEnd) this.release();
+      case 'windup':
+        if (arena.now <= this.moodEnd - this.commitMs) this.aim += angleBetween(this.aim, sight.toHero) * Math.min(1, deltaMs / 90);
+        if (arena.now >= this.moodEnd) {
+          this.struck.clear();
+          this.enter('attack', this.stats.attack);
+          this.release(sight);
+        }
         break;
-      }
-
       case 'attack':
-        if (this.kind === 'spitter') {
-          if (arena.now >= this.moodEnd) this.enter('recover', stats.recovery);
-          break;
-        }
-        go(this.aim, this.kind === 'ram' ? CHARGE_SPEED : 190);
-        arena.swing(this, {
-          aim: this.aim, reach: this.kind === 'ram' ? 9 : 11, arc: Math.PI,
-          damage: this.kind === 'ram' ? 2 : 1, knockback: this.kind === 'ram' ? 330 : 180,
-        }, this.struck);
-        if (this.kind === 'ram' && !this.body.blocked.none && arena.now > this.moodStart + 60) {
-          arena.shake(0.008);
-          arena.sfx('crash');
-          this.push(this.aim + Math.PI, 140);
-          this.enter('recover', WALL_STUN_MS);
-        } else if (arena.now >= this.moodEnd) {
-          this.enter('recover', stats.recovery);
+        this.attack(sight, deltaMs);
+        // The attack may have ended itself.
+        if (this.mood === 'attack' && arena.now >= this.moodEnd) {
+          this.enter('recover', this.stats.recovery);
+          this.finish();
         }
         break;
-
       case 'recover':
         if (arena.now >= this.moodEnd) this.enter('hunt', 0);
         break;
     }
 
-    this.drive(vx, vy, deltaMs);
-    if (this.mood !== 'asleep') this.setFlipX(Math.cos(this.mood === 'hunt' ? toHero : this.aim) < 0);
-    if (this.mood === 'windup') this.angle = Math.sin(arena.now / 18) * 4;
-    else if (this.mood === 'recover' && this.kind === 'ram') this.angle = Math.sin(arena.now / 120) * 9;
-    else this.angle = vx || vy ? Math.sin(arena.now / 85) * 6 : 0;
+    this.drive(this.vx, this.vy, deltaMs);
+    if (this.awake) this.setFlipX(Math.cos(this.mood === 'hunt' ? sight.toHero : this.aim) < 0);
+    this.pose(this.vx !== 0 || this.vy !== 0);
+  }
+
+  // --- What each kind fills in --------------------------------------------
+
+  protected wantsToAttack({ sees, distance }: Sight): boolean {
+    return sees && distance < this.stats.attackRange;
+  }
+
+  protected hunt(_sight: Sight, _deltaMs: number): void {
+    this.go(this.wayToHero());
+  }
+
+  /** The moment the warning ends. */
+  protected release(_sight: Sight): void {
+    this.arena.threatened(this);
+  }
+
+  /** Every frame of the attack. */
+  protected attack(_sight: Sight, _deltaMs: number): void {}
+
+  /** The moment the attack has run its course. */
+  protected finish(): void {}
+
+  /** Shows where the coming attack will land. Progress goes from 0 to 1. */
+  protected abstract warn(g: Phaser.GameObjects.Graphics, progress: number): void;
+
+  /** Anything else on the ground, in any mood. */
+  protected mark(_g: Phaser.GameObjects.Graphics): void {}
+
+  protected pose(walking: boolean): void {
+    const { now } = this.arena;
+    if (this.mood === 'windup') this.angle = Math.sin(now / 18) * 4;
+    else this.angle = walking ? Math.sin(now / 85) * 6 : 0;
+  }
+
+  /** Called by the scene when this foe is killed for good. */
+  onDeath(): void {}
+
+  /** Called when a blow would kill. True if it only goes down for now. */
+  falls(): boolean {
+    return false;
+  }
+
+  /** How much of a blow gets through. The angle is the way the blow travels. */
+  absorb(amount: number, _angle: number): number {
+    if (!this.warded) return amount;
+    this.warded = false;
+    this.arena.sfx('clang');
+    return 0;
+  }
+
+  // --- Tools for them -----------------------------------------------------
+
+  protected go(angle: number, speed = this.stats.speed): void {
+    this.vx = Math.cos(angle) * speed;
+    this.vy = Math.sin(angle) * speed;
+  }
+
+  /** Backs away while circling, rather than standing still. */
+  protected keepAway(toHero: number): void {
+    this.go(toHero + Math.PI - 0.9 * this.strafe);
+    if (!this.body.blocked.none) this.strafe *= -1;
+  }
+
+  protected enter(mood: Mood, ms: number): void {
+    this.mood = mood;
+    this.moodStart = this.arena.now;
+    this.moodEnd = this.arena.now + ms;
+  }
+
+  /** How far into this mood it is, 0 to 1. */
+  protected get progress(): number {
+    return Math.min(1, (this.arena.now - this.moodStart) / Math.max(1, this.moodEnd - this.moodStart));
   }
 
   private wake(): void {
@@ -123,38 +174,12 @@ export class Foe extends Actor {
     this.enter('hunt', 250 + Math.random() * 500);
   }
 
-  private release(): void {
-    this.struck.clear();
-    this.enter('attack', this.stats.attack);
-    if (this.kind !== 'spitter') this.arena.threatened(this);
-    if (this.kind === 'spitter') {
-      this.arena.shoot(this, { texture: 'spit', angle: this.aim, speed: 125, damage: 1, knockback: 130 });
-      this.arena.sfx('shoot');
-    }
-  }
-
-  private enter(mood: Mood, ms: number): void {
-    this.mood = mood;
-    this.moodStart = this.arena.now;
-    this.moodEnd = this.arena.now + ms;
-  }
-
-  /** Shows where a coming attack will land. */
   drawWarning(g: Phaser.GameObjects.Graphics): void {
-    if (this.mood !== 'windup') return;
-    const progress = Math.min(1, (this.arena.now - this.moodStart) / this.stats.windup);
-    const cos = Math.cos(this.aim);
-    const sin = Math.sin(this.aim);
-    if (this.kind === 'ram') {
-      g.lineStyle(12, 0xf0b541, 0.12 + 0.2 * progress);
-      g.lineBetween(this.x, this.y, this.x + cos * 150 * progress, this.y + sin * 150 * progress);
-    } else if (this.kind === 'husk') {
-      g.fillStyle(0xf0b541, 0.15 + 0.25 * progress);
-      g.slice(this.x, this.y, 30 * progress, this.aim - 0.6, this.aim + 0.6);
-      g.fillPath();
-    } else {
-      g.fillStyle(0xf0b541, 0.9);
-      g.fillCircle(this.x + cos * 9, this.y + sin * 9, 1 + 2.5 * progress);
+    if (this.mood === 'windup') this.warn(g, this.progress);
+    this.mark(g);
+    if (this.warded) {
+      g.lineStyle(2, 0xbff4ee, 0.85);
+      g.strokeCircle(this.x, this.y, this.radius + 7);
     }
   }
 
@@ -166,4 +191,33 @@ export class Foe extends Actor {
     if (this.mood === 'asleep') this.wake();
     else if (!this.stats.heavy) this.enter('recover', STAGGER_MS);
   }
+}
+
+// --- Warnings several kinds share -----------------------------------------
+
+type Pen = Phaser.GameObjects.Graphics;
+interface Spot { x: number; y: number }
+
+export function warnCone(g: Pen, { x, y }: Spot, aim: number, reach: number, arc: number, progress: number): void {
+  g.fillStyle(WARNING, 0.15 + 0.25 * progress);
+  g.slice(x, y, reach * progress, aim - arc / 2, aim + arc / 2);
+  g.fillPath();
+}
+
+export function warnLine(g: Pen, { x, y }: Spot, aim: number, length: number, width: number, progress: number): void {
+  g.lineStyle(width, WARNING, 0.12 + 0.2 * progress);
+  g.lineBetween(x, y, x + Math.cos(aim) * length * progress, y + Math.sin(aim) * length * progress);
+}
+
+export function warnCircle(g: Pen, { x, y }: Spot, radius: number, progress: number): void {
+  g.fillStyle(WARNING, 0.1 + 0.18 * progress);
+  g.fillCircle(x, y, radius * progress);
+  g.lineStyle(1, WARNING, 0.5);
+  g.strokeCircle(x, y, radius);
+}
+
+/** A glow in front of something about to shoot. */
+export function warnShot(g: Pen, { x, y }: Spot, aim: number, progress: number): void {
+  g.fillStyle(WARNING, 0.9);
+  g.fillCircle(x + Math.cos(aim) * 9, y + Math.sin(aim) * 9, 1 + 2.5 * progress);
 }

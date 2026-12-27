@@ -99,7 +99,8 @@ export function isUpgrades(value: unknown): value is UpgradeId[] {
 
 // --- Experience -----------------------------------------------------------
 
-export const XP = { husk: 1, spitter: 1, ram: 2, ghost: 8 };
+/** For beating a ghost. What other enemies give is in foes.ts. */
+export const GHOST_XP = 8;
 
 export interface Growth {
   level: number;

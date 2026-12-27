@@ -1,11 +1,13 @@
 import * as Phaser from 'phaser';
 import type { Actor, Arena, Shot, Swing } from '../entities/actor';
 import { Fighter, PLAYER_STYLE } from '../entities/fighter';
-import { Foe, type FoeKind } from '../entities/foe';
+import { Foe } from '../entities/foe';
+import { createFoe } from '../entities/foes';
 import { Ghost } from '../entities/ghost';
 import { type Arms, armsName, MAX_LEVEL, WEAPON_IDS, type WeaponId, WEAPONS } from '../entities/weapons';
 import { hud } from '../hud';
 import { centre, type Dungeon, generateDungeon, type Room } from '../logic/dungeon';
+import { type FoeKind, fillRoom, statsOf } from '../logic/foes';
 import type { GhostRecord } from '../logic/graveyard';
 import { type Mode, MODE_NAMES } from '../logic/modes';
 import type { Armory } from '../logic/progress';
@@ -15,11 +17,11 @@ import { HabitRecorder } from '../logic/habits';
 import { inSwing } from '../logic/hit';
 import type { Intent } from '../logic/intent';
 import { Rng } from '../logic/rng';
-import { gain, ghostKnows, type Growth, kindOf, listUpgrades, offer, openUpgrades, timesTaken, UPGRADES, type UpgradeId, XP, xpFor } from '../logic/upgrades';
+import { gain, ghostKnows, type Growth, kindOf, listUpgrades, offer, openUpgrades, timesTaken, UPGRADES, type UpgradeId, GHOST_XP, xpFor } from '../logic/upgrades';
 import { fetchGhosts, newId, sendRun, takeGhosts } from '../online';
 import { play, type SoundName, toggleMute, unlockSound } from '../sound';
 import { whenStoryChanges } from '../save-view';
-import { graveyards, journal, storySave } from '../saves';
+import { graveyards, journal, met, storySave } from '../saves';
 import { chapterFor, ENDING, ENDING_PLACE, type Note, NOTES } from '../story';
 import { createTextures } from '../textures';
 import { type Theme, themeFor, THEMES } from '../themes';
@@ -52,6 +54,15 @@ interface Projectile {
   struck: Set<Actor>;
 }
 
+interface Fire {
+  x: number;
+  y: number;
+  radius: number;
+  litAt: number;
+  until: number;
+  owner: Actor;
+}
+
 interface Pickup {
   image: Phaser.GameObjects.Image;
   item: Arms | Note | 'heart';
@@ -78,6 +89,10 @@ const STUN_MS = 1000;
 /** How far behind an enemy a wall may be for Pin. */
 const PIN_RANGE = 20;
 const HARVEST_KILLS = 10;
+/** New flames are seen before they are felt. */
+const KINDLE_MS = 300;
+/** How long a message stays up. */
+const MESSAGE_MS = 5000;
 
 const newRun = (): Run => ({
   id: newId(), mode: 'grave', floor: 1, hp: MAX_HP, armory: {}, arms: { id: 'sword', level: 0 }, kills: 0, habits: new HabitRecorder(), seconds: 0,
@@ -118,6 +133,10 @@ export class DungeonScene extends Phaser.Scene implements Arena {
   private lastRollAt = -Infinity;
   private projectiles: Projectile[] = [];
   private pickups: Pickup[] = [];
+  private fires: Fire[] = [];
+  private walls!: Phaser.Tilemaps.TilemapLayer;
+  /** Introductions wait until then, so they do not cut another message short. */
+  private quietUntil = 0;
   private stairs!: Phaser.GameObjects.Image;
   /** Waits by the stairs of the last place, once every note is found. */
   private wren: Phaser.GameObjects.Image | null = null;
@@ -159,6 +178,8 @@ export class DungeonScene extends Phaser.Scene implements Arena {
     this.lastRollAt = -Infinity;
     this.projectiles = [];
     this.pickups = [];
+    this.fires = [];
+    this.quietUntil = 0;
     this.hitStopMs = 0;
     this.spiteful = false;
     this.tumbled.clear();
@@ -175,7 +196,7 @@ export class DungeonScene extends Phaser.Scene implements Arena {
     this.dungeon = generateDungeon(rng, this.theme.layout);
     this.grid = this.dungeon.grid;
     const place = createPlace(this, this.theme);
-    const walls = this.buildMap(rng, place.tiles);
+    this.walls = this.buildMap(rng, place.tiles);
 
     const start = this.toWorld(centre(this.dungeon.rooms[this.dungeon.startRoom]));
     this.hero = new Fighter(this, start.x, start.y, {
@@ -189,7 +210,7 @@ export class DungeonScene extends Phaser.Scene implements Arena {
     this.stairs = this.add.image(exit.x, exit.y, place.stairs).setDepth(-8);
     if (this.isStory && this.theme.id === ENDING_PLACE && journal.complete) this.wren = this.add.image(exit.x - 22, exit.y, 'wren').setDepth(exit.y);
     this.populate(rng);
-    this.physics.add.collider([this.hero, ...this.foes, ...this.ghosts], walls);
+    this.physics.add.collider([this.hero, ...this.foes, ...this.ghosts], this.walls);
     this.physics.add.collider(this.foes, this.foes);
 
     this.ground = this.add.graphics().setDepth(-4);
@@ -223,7 +244,22 @@ export class DungeonScene extends Phaser.Scene implements Arena {
     if (this.pickups.some(({ item }) => isNote(item))) lines.push('There is a note somewhere on this floor.');
     if (this.wren) lines.push('Somebody is waiting by the stairs.');
     // Sent even when empty, so a message from the last floor does not linger.
-    hud.announce(lines.join('\n'));
+    this.announce(lines.join('\n'));
+  }
+
+  private announce(text: string): void {
+    hud.announce(text);
+    this.quietUntil = this.now + (text === '' ? 0 : MESSAGE_MS);
+  }
+
+  /** A word about each enemy the first time it comes for the player. */
+  private introduce(): void {
+    if (this.now < this.quietUntil) return;
+    const foe = this.foes.find(({ awake, kind }) => awake && statsOf(kind).hint && !met.has(kind));
+    if (!foe) return;
+    met.add(foe.kind);
+    const { name, story, hint } = statsOf(foe.kind);
+    this.announce(`${name}. ${this.isStory ? `${story} ` : ''}${hint}`);
   }
 
   // --- Setting up a floor -------------------------------------------------
@@ -288,10 +324,9 @@ export class DungeonScene extends Phaser.Scene implements Arena {
       // Nothing attacks while Wren is talking.
       if (this.wren && room === rooms[exitRoom]) continue;
       const count = Math.min(7, rng.int(2, 3) + Math.floor(this.run.floor / 2));
-      for (let i = 0; i < count; i++) {
+      for (const kind of fillRoom(this.theme.id, count, rng)) {
         const spot = this.spotIn(room, rng);
-        const kind = rng.pick<FoeKind>(['husk', 'husk', 'husk', 'spitter', 'spitter', 'ram']);
-        this.foes.push(new Foe(this, spot.x, spot.y, kind));
+        this.foes.push(createFoe(this, spot.x, spot.y, kind, this.theme.id));
       }
     }
     // Weapons the player does not have, away from the stairs.
@@ -481,9 +516,13 @@ export class DungeonScene extends Phaser.Scene implements Arena {
     if (this.over) return;
     this.moveProjectiles(step);
     if (this.over) return;
+    this.spreadFire();
+    if (this.over) return;
+    this.introduce();
     this.collectHearts();
 
     this.ground.clear();
+    this.drawFires();
     for (const foe of this.foes) foe.drawWarning(this.ground);
     for (const ghost of this.ghosts) ghost.drawWarning(this.ground);
     this.trails.clear();
@@ -608,6 +647,31 @@ export class DungeonScene extends Phaser.Scene implements Arena {
       image.destroy();
       return false;
     });
+  }
+
+  private spreadFire(): void {
+    this.fires = this.fires.filter((fire) => this.now < fire.until);
+    const { hero } = this;
+    // The safe moment after a hit keeps standing in fire from being instant death.
+    if (!hero.alive || this.now < hero.safeUntil) return;
+    const fire = this.fires.find(({ x, y, radius, litAt }) =>
+      this.now > litAt + KINDLE_MS && Math.hypot(hero.x - x, hero.y + 4 - y) < radius);
+    if (fire) this.damage(hero, fire.owner, 1, Math.atan2(hero.y - fire.y, hero.x - fire.x), 90);
+  }
+
+  private drawFires(): void {
+    for (const { x, y, radius, litAt, until } of this.fires) {
+      const strength = Math.min(1, (this.now - litAt) / KINDLE_MS, (until - this.now) / 400);
+      this.ground.fillStyle(0xc2431f, 0.45 * strength);
+      this.ground.fillCircle(x, y, radius * strength);
+      for (let i = 0; i < 5; i++) {
+        const angle = i * 1.26 + x;
+        const flicker = calm.matches ? 0.7 : 0.6 + 0.4 * Math.sin(this.now / 70 + i * 2);
+        this.ground.fillStyle(i % 2 ? 0xffd873 : 0xf08a3c, 0.9 * strength);
+        const tall = 8 * flicker * strength;
+        this.ground.fillRect(x + Math.cos(angle) * radius * 0.6 - 2, y + Math.sin(angle) * radius * 0.5 + 2 - tall, 4, tall);
+      }
+    }
   }
 
   private collectHearts(): void {
@@ -785,7 +849,7 @@ export class DungeonScene extends Phaser.Scene implements Arena {
   // --- Combat, used by the actors -----------------------------------------
 
   private enemiesOf(actor: Actor): Actor[] {
-    if (actor.side === 'player') return [...this.foes, ...this.ghosts].filter((foe) => foe.alive);
+    if (actor.side === 'player') return [...this.foes, ...this.ghosts].filter((foe) => foe.alive && foe.exposed);
     return this.hero.alive ? [this.hero] : [];
   }
 
@@ -799,10 +863,7 @@ export class DungeonScene extends Phaser.Scene implements Arena {
       const dx = target.x - attacker.x;
       const dy = target.y - attacker.y;
       if (!inSwing(dx, dy, target.radius, swing.aim, swing.reach, swing.arc) || !this.canSee(attacker, target)) continue;
-      if (this.now < target.safeUntil) {
-        if (target === this.hero && this.hero.rolling) this.hero.rolledThrough();
-        continue;
-      }
+      if (this.dodges(target)) continue;
       struck.add(target);
       const angle = Math.atan2(dy, dx);
       const pinned = attacker === this.hero && this.hero.has('pin') && this.wallBehind(target, angle);
@@ -827,12 +888,39 @@ export class DungeonScene extends Phaser.Scene implements Arena {
       const dx = target.x - attacker.x;
       const dy = target.y - attacker.y;
       if (struck?.has(target) || Math.hypot(dx, dy) > radius + target.radius || !this.canSee(attacker, target)) continue;
-      if (this.now < target.safeUntil) {
-        if (target === this.hero && this.hero.rolling) this.hero.rolledThrough();
-        continue;
-      }
+      if (this.dodges(target)) continue;
       this.damage(target, attacker, damage, Math.atan2(dy, dx), knockback);
     }
+  }
+
+  dodges(target: Actor): boolean {
+    if (this.now >= target.safeUntil) return false;
+    if (target === this.hero && this.hero.rolling) this.hero.rolledThrough();
+    return true;
+  }
+
+  strike(attacker: Actor, damage: number, angle: number, knockback: number): void {
+    if (this.hero.alive && !this.dodges(this.hero)) this.damage(this.hero, attacker, damage, angle, knockback);
+  }
+
+  burn(attacker: Actor, x: number, y: number, radius: number, ms: number): void {
+    if (!this.grid.isOpen(Math.floor(x / TILE), Math.floor(y / TILE))) return;
+    this.fires.push({ x, y, radius, litAt: this.now, until: this.now + ms, owner: attacker });
+  }
+
+  foesNear(foe: Foe, radius: number): Foe[] {
+    return this.foes.filter((other) =>
+      other !== foe && other.alive && Math.hypot(other.x - foe.x, other.y - foe.y) < radius && this.canSee(foe, other));
+  }
+
+  spawn(kind: FoeKind, x: number, y: number): Foe {
+    const foe = createFoe(this, x, y, kind, this.theme.id);
+    // The blow that made room for it must not hit it as well.
+    foe.safeUntil = this.now + 300;
+    this.physics.add.collider(foe, this.walls);
+    this.physics.add.collider(foe, this.foes);
+    this.foes.push(foe);
+    return foe;
   }
 
   shoot(attacker: Actor, shot: Shot): void {
@@ -858,8 +946,13 @@ export class DungeonScene extends Phaser.Scene implements Arena {
   }
 
   private damage(target: Actor, attacker: Actor, amount: number, angle: number, knockback: number): void {
-    target.hp -= amount;
-    target.push(angle, knockback);
+    const through = target instanceof Foe ? target.absorb(amount, angle) : amount;
+    target.hp -= through;
+    target.push(angle, through < amount ? knockback * 0.4 : knockback);
+    if (through === 0) {
+      this.specks.explode(5, target.x, target.y);
+      return;
+    }
     target.flash(0xffffff, 80);
     this.specks.explode(target.alive ? 6 : 16, target.x, target.y);
 
@@ -876,6 +969,11 @@ export class DungeonScene extends Phaser.Scene implements Arena {
       }
       return;
     }
+    if (!target.alive && target instanceof Foe && target.falls()) {
+      play('kill');
+      this.hitStop(60);
+      return;
+    }
     this.hitStop(target.alive ? 35 : 60);
     if (target.alive) {
       play('hit');
@@ -884,11 +982,18 @@ export class DungeonScene extends Phaser.Scene implements Arena {
     }
     play('kill');
     this.shake(0.004);
-    this.run.kills++;
     this.hero.onKill();
-    if (this.hero.has('harvest') && this.run.kills % HARVEST_KILLS === 0) this.hero.hp = Math.min(this.hero.maxHp, this.hero.hp + 1);
-    this.earn(target instanceof Foe ? XP[target.kind] : XP.ghost);
     this.foes = this.foes.filter((foe) => foe !== target);
+    const xp = target instanceof Foe ? statsOf(target.kind).xp : GHOST_XP;
+    if (target instanceof Foe) target.onDeath();
+    // Pieces of something bigger are worth nothing by themselves.
+    if (xp === 0) {
+      target.destroy();
+      return;
+    }
+    this.run.kills++;
+    if (this.hero.has('harvest') && this.run.kills % HARVEST_KILLS === 0) this.hero.hp = Math.min(this.hero.maxHp, this.hero.hp + 1);
+    this.earn(xp);
     if (target instanceof Ghost) this.layGhostToRest(target);
     else if (Math.random() < HEART_CHANCE) this.drop('heart', target);
     target.destroy();
@@ -910,7 +1015,7 @@ export class DungeonScene extends Phaser.Scene implements Arena {
     this.drop(arms, ghost);
     this.hero.hp = own ? this.hero.maxHp : Math.min(this.hero.maxHp, this.hero.hp + 2);
     play('pickup');
-    hud.announce(`${ghost.displayName} is at rest. It left a ${armsName(arms).toLowerCase()}.${xp > 0 ? ` You have your ${xp} XP back.` : ''}`);
+    this.announce(`${ghost.displayName} is at rest. It left a ${armsName(arms).toLowerCase()}.${xp > 0 ? ` You have your ${xp} XP back.` : ''}`);
   }
 
   /** Decides what this death leaves behind, and says so. */
@@ -955,6 +1060,7 @@ export class DungeonScene extends Phaser.Scene implements Arena {
       lines: [
         `${culprit} got you on floor ${floor}.`,
         kills === 1 ? 'You took 1 down with you.' : `You took ${kills} down with you.`,
+        ...(killer instanceof Foe && statsOf(killer.kind).hint ? [statsOf(killer.kind).hint as string] : []),
         legacy,
         ...(this.isStory ? [`You are level ${this.run.growth.level} and keep all you have learned.`] : []),
       ],

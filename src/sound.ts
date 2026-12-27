@@ -15,6 +15,11 @@ const SOUNDS = {
   crash: ['sawtooth', 90, 30, 0.35, 0.22],
   pickup: ['sine', 440, 880, 0.16, 0.14],
   ready: ['sine', 700, 1050, 0.1, 0.1],
+  clang: ['square', 940, 520, 0.09, 0.07],
+  dig: ['sawtooth', 120, 60, 0.2, 0.1],
+  wail: ['sine', 620, 330, 0.6, 0.11],
+  song: ['triangle', 440, 660, 0.45, 0.09],
+  flame: ['sawtooth', 70, 130, 0.5, 0.1],
   level: ['triangle', 330, 990, 0.4, 0.16],
   stairs: ['sine', 330, 90, 0.5, 0.18],
 } satisfies Record<string, Shape>;

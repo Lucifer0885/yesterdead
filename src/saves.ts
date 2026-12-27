@@ -1,5 +1,6 @@
 import { Graveyard } from './logic/graveyard';
 import { Journal } from './logic/journal';
+import { Met } from './logic/met';
 import type { Mode } from './logic/modes';
 import { StorySave } from './logic/progress';
 import type { StoryData } from './logic/save-code';
@@ -16,6 +17,7 @@ export const graveyards: Record<Mode, Graveyard> = {
   grave: new Graveyard(storage, 'yesterdead.ghosts.v1'),
 };
 export const journal = new Journal(storage);
+export const met = new Met(storage);
 export const storySave = new StorySave(storage);
 
 /** Everything Story remembers. */

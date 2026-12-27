@@ -1,13 +1,15 @@
 import * as Phaser from 'phaser';
+import type { FoeKind } from '../logic/foes';
 import { type Grid, lineOfSight, nextStep } from '../logic/grid';
 import type { SoundName } from '../sound';
 import { TILE } from '../tiles';
 import type { Fighter } from './fighter';
+import type { Foe } from './foe';
 
 export type Side = 'player' | 'foe';
 
 export interface Shot {
-  texture: 'arrow' | 'spit' | 'wind';
+  texture: 'arrow' | 'spit' | 'wind' | 'bubble';
   angle: number;
   speed: number;
   damage: number;
@@ -42,6 +44,15 @@ export interface Arena {
   shoot(attacker: Actor, shot: Shot): void;
   /** Hits every enemy of the attacker within the radius that is not in `struck`. */
   blast(attacker: Actor, radius: number, damage: number, knockback: number, struck?: Set<Actor>): void;
+  /** Whether the target slips a blow that would land now. */
+  dodges(target: Actor): boolean;
+  /** Hits the hero, unless they slip it. */
+  strike(attacker: Actor, damage: number, angle: number, knockback: number): void;
+  /** Sets a patch of floor on fire. It hurts the hero and nobody else. */
+  burn(attacker: Actor, x: number, y: number, radius: number, ms: number): void;
+  /** Other foes in sight of this one. */
+  foesNear(foe: Foe, radius: number): Foe[];
+  spawn(kind: FoeKind, x: number, y: number): Foe;
   sfx(name: SoundName): void;
   shake(strength: number): void;
   /** A foe's close attack was just let loose. */
@@ -78,6 +89,11 @@ export abstract class Actor extends Phaser.Physics.Arcade.Sprite {
 
   get alive(): boolean {
     return this.hp > 0;
+  }
+
+  /** Whether anything can hit it right now. */
+  get exposed(): boolean {
+    return true;
   }
 
   /** Sets this frame's speed; knockback is added on top and fades out. */

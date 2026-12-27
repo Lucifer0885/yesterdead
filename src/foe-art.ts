@@ -319,6 +319,15 @@ export const FOE_SPRITES: Record<string, string[]> = {
   bubble: ['..tt..', '.twwt.', 'twt..t', 'tw...t', '.t..t.', '..tt..'],
 };
 
+/** What the bosses leave behind, by upgrade id. */
+export const KEEPSAKE_SPRITES: Record<string, string[]> = {
+  pencil: ['.........kk', '........nnk', '.......yyn.', '......yyy..', '.....yyy...', '....yyy....', '...yyy.....', '..SSy......', '.hhS.......', '.hh........'],
+  hymn: ['wwwwwwwwww', 'wkkkkkkkkw', 'wwkwwkkkww', 'wwkwwkwkww', 'wkkwkkkkww', 'wwwwwwwwww', 'wkkkkkkkkw', 'wwkkkwwkww', 'wwkwkwwkww', 'wkkkkwkkwt', 'wwwwwwwwtt'],
+  shadow: ['....nn....', '...nnnn...', '....yy....', '..eeeeee..', '.eeEeeeee.', '.eeeeeEee.', 'eeeyyeeeee', 'eEeyyeeeEe', '.eeeeeeee.', '..EEEEEE..'],
+  coal: ['....f.....', '...ff..f..', '..fyyf.f..', '.cFyyffFc.', 'ccFFfyFFcc', 'cFfyyyfFkc', 'cFFfyfFFkc', '.ckFFFkcc.', '..cckkcc..'],
+  coat: ['....uuuu....', '...uUUUUu...', '..uuUUUUuu..', '.uuuuUUuuuu.', 'uuuuuuuuuuuu', 'uuUuuiiuuUuu', 'uuUuuuuuuUuu', 'uu.uuiiuu.uu', '...uuuuuu...', '..uuuiiuuu..', '..uuuuuuuu..', '..UUUUUUUU..'],
+};
+
 /** The common dead, dressed for where they are: skin, skin in shadow, clothes, clothes in shadow. */
 export const HUSK_COLOURS: Record<string, [string, string, string, string]> = {
   crypt: ['#7f9a62', '#506844', '#5b4a56', '#3f3341'],

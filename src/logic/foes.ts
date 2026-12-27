@@ -1,5 +1,6 @@
 /** Who lives where. Numbers and words only: how each one fights is in entities/foes. */
 import type { Rng } from './rng';
+import type { UpgradeId } from './upgrades';
 
 export interface FoeStats {
   /** Shown as "A Husk got you", so it must start with a consonant. */
@@ -113,13 +114,13 @@ export const ROSTERS: Record<string, Partial<Record<FoeKind, number>>> = {
 /** More than this many of a kind in one room is a slog rather than a fight. */
 const ROOM_LIMIT: Partial<Record<FoeKind, number>> = { chorister: 1, pallbearer: 2, bellows: 2, dancer: 2, dragger: 2, hired: 2, gravedigger: 2 };
 
-/** Who holds the stairs of each place, and the least floor the fight needs, in tiles. */
-export const BOSSES: Record<string, { kind: FoeKind; room: { w: number; h: number } }> = {
-  crypt: { kind: 'sexton', room: { w: 11, h: 9 } },
-  chapel: { kind: 'organ', room: { w: 12, h: 10 } },
-  garden: { kind: 'paid', room: { w: 11, h: 9 } },
-  foundry: { kind: 'forge', room: { w: 13, h: 9 } },
-  winter: { kind: 'lake', room: { w: 12, h: 10 } },
+/** Who holds the stairs of each place, the least floor the fight needs, in tiles, and the keepsake it leaves. */
+export const BOSSES: Record<string, { kind: FoeKind; room: { w: number; h: number }; leaves: UpgradeId }> = {
+  crypt: { kind: 'sexton', room: { w: 11, h: 9 }, leaves: 'pencil' },
+  chapel: { kind: 'organ', room: { w: 12, h: 10 }, leaves: 'hymn' },
+  garden: { kind: 'paid', room: { w: 11, h: 9 }, leaves: 'shadow' },
+  foundry: { kind: 'forge', room: { w: 13, h: 9 }, leaves: 'coal' },
+  winter: { kind: 'lake', room: { w: 12, h: 10 }, leaves: 'coat' },
 };
 
 /** Every time the days start over, a boss has this much more health. */

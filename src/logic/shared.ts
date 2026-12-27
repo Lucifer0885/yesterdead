@@ -2,7 +2,7 @@
 import { type Arms, MAX_LEVEL, WEAPON_IDS } from '../entities/weapons';
 import type { Habits } from './habits';
 import { isMode, type Mode } from './modes';
-import { isUpgrades, type UpgradeId } from './upgrades';
+import { isKeepsake, isUpgrades, type UpgradeId } from './upgrades';
 
 /** Shorter runs leave no ghost, so dying on purpose is not worth it. */
 export const KILLS_FOR_GHOST = 5;
@@ -102,7 +102,11 @@ export function readRun(value: unknown): RunReport | null {
   const run = { id, mode, player, name: cleanName(value.name), floor, kills, killer, killerGhost, arms, upgrades, habits, seconds } as RunReport;
   // A floor holds at most about 60 enemies, and nobody kills four a second for long.
   if (run.kills > run.floor * 60 || run.kills > 10 + run.seconds * 4 || run.seconds < (run.floor - 1) * 2) return null;
-  // From nothing, each upgrade takes a level, and each level more than one kill's worth, ghosts aside.
-  if (run.mode === 'grave' && run.upgrades.length > run.kills) return null;
+  if (run.mode === 'grave') {
+    // From nothing, each upgrade takes a level, and each level more than one kill's worth, ghosts aside.
+    // Keepsakes come on top, at most one a floor.
+    const keepsakes = run.upgrades.filter(isKeepsake).length;
+    if (run.upgrades.length - keepsakes > run.kills || keepsakes > Math.min(run.floor, run.kills)) return null;
+  }
   return run;
 }

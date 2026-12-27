@@ -16,6 +16,8 @@ interface Upgrade {
   storyMax?: number;
   /** Ghosts use it too. The others would hurt without a warning, or mean nothing to a ghost. */
   ghost?: true;
+  /** Left behind by a boss, and never on offer. */
+  keepsake?: true;
 }
 
 export const UPGRADES = {
@@ -38,6 +40,11 @@ export const UPGRADES = {
   spite: { name: 'Spite', text: 'When you are hit, everything near you is hurt and thrown back.' },
   heart: { name: 'Extra heart', text: 'You can hold one more heart, and it comes full.', max: 3, storyMax: 2, ghost: true },
   edge: { name: 'Sharper edge', text: 'All your attacks do 15% more damage.', max: 5, storyMax: 2 },
+  pencil: { name: 'The Sexton\'s pencil', text: 'A gravestone comes up where each enemy falls, and hurts the others beside it.', keepsake: true },
+  hymn: { name: 'The second hymn', text: 'It shields you from one hit, then takes 30 seconds to come back. A pale ring shows it is ready.', keepsake: true },
+  shadow: { name: 'The other half', text: 'When you roll, your shadow stays behind and strikes whoever is near it. It needs 2 seconds between strikes.', keepsake: true },
+  coal: { name: 'A live coal', text: 'Every fourth hit you land sets the enemy on fire.', keepsake: true },
+  coat: { name: 'Wren\'s coat', text: 'Once on each floor, a hit that would have killed you leaves you one heart and freezes everything near you.', keepsake: true },
 } satisfies Record<string, Upgrade>;
 
 export type UpgradeId = keyof typeof UPGRADES;
@@ -53,13 +60,19 @@ export function fits(id: UpgradeId, weapon: WeaponId): boolean {
 }
 
 export function kindOf(id: UpgradeId): string {
-  const { weapon, melee } = about(id);
+  const { weapon, melee, keepsake } = about(id);
+  if (keepsake) return 'Keepsake';
   return weapon ? WEAPONS[weapon].name : melee ? 'Sword, spear, hammer' : 'Any weapon';
 }
+
+export const isKeepsake = (id: UpgradeId): boolean => about(id).keepsake === true;
 
 /** What a ghost with this weapon still knows. */
 export const ghostKnows = (known: readonly UpgradeId[], weapon: WeaponId): UpgradeId[] =>
   known.filter((id) => about(id).ghost && fits(id, weapon));
+
+/** The name as it reads in the middle of a sentence. */
+export const inSentence = (id: UpgradeId): string => UPGRADES[id].name.replace(/^(The|A)\b/, (word) => word.toLowerCase());
 
 /** Names, with a count for the ones taken more than once. */
 export function listUpgrades(known: readonly UpgradeId[]): string {
@@ -72,8 +85,8 @@ export function listUpgrades(known: readonly UpgradeId[]): string {
 /** Everything still to learn with this weapon in hand. */
 export function openUpgrades(known: readonly UpgradeId[], weapon: WeaponId, mode: Mode): UpgradeId[] {
   return UPGRADE_IDS.filter((id) => {
-    const { max = 1, storyMax = max } = about(id);
-    return fits(id, weapon) && timesTaken(known, id) < (mode === 'story' ? storyMax : max);
+    const { max = 1, storyMax = max, keepsake } = about(id);
+    return !keepsake && fits(id, weapon) && timesTaken(known, id) < (mode === 'story' ? storyMax : max);
   });
 }
 

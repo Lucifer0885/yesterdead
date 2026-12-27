@@ -7,6 +7,7 @@ import { Boss } from '../entities/foes/boss';
 import { Ghost } from '../entities/ghost';
 import { type Arms, armsName, MAX_LEVEL, WEAPON_IDS, type WeaponId, WEAPONS } from '../entities/weapons';
 import { hud } from '../hud';
+import { carrying } from '../journal-view';
 import { centre, doorways, type Dungeon, generateDungeon, type Room } from '../logic/dungeon';
 import { bossHp, BOSSES, type FoeKind, fillRoom, statsOf } from '../logic/foes';
 import type { GhostRecord } from '../logic/graveyard';
@@ -18,7 +19,7 @@ import { HabitRecorder } from '../logic/habits';
 import { inSwing } from '../logic/hit';
 import type { Intent } from '../logic/intent';
 import { Rng } from '../logic/rng';
-import { gain, ghostKnows, type Growth, kindOf, listUpgrades, offer, openUpgrades, timesTaken, UPGRADES, type UpgradeId, GHOST_XP, xpFor } from '../logic/upgrades';
+import { gain, ghostKnows, type Growth, inSentence, isKeepsake, kindOf, listUpgrades, offer, openUpgrades, timesTaken, UPGRADES, type UpgradeId, GHOST_XP, xpFor } from '../logic/upgrades';
 import { fetchGhosts, newId, sendRun, takeGhosts } from '../online';
 import { play, type SoundName, toggleMute, unlockSound } from '../sound';
 import { whenStoryChanges } from '../save-view';
@@ -27,6 +28,7 @@ import { bossWordsFor, chapterFor, ENDING, ENDING_PLACE, NOBODY_COMES, type Note
 import { createTextures } from '../textures';
 import { type Theme, themeFor, THEMES } from '../themes';
 import { createPlace, TILE, Tiles } from '../tiles';
+import { type Host, Keepsakes } from './keepsakes';
 
 /** What carries over from one floor to the next. */
 interface Run {
@@ -66,10 +68,14 @@ interface Fire {
 
 interface Pickup {
   image: Phaser.GameObjects.Image;
-  item: Arms | Note | 'heart';
+  item: Arms | Note | Keepsake | 'heart';
 }
 
+/** What a boss leaves behind. */
+interface Keepsake { keepsake: UpgradeId }
+
 const isNote = (item: Pickup['item']): item is Note => typeof item === 'object' && 'text' in item;
+const isKeep = (item: Pickup['item']): item is Keepsake => typeof item === 'object' && 'keepsake' in item;
 const isArms = (item: Pickup['item']): item is Arms => typeof item === 'object' && 'level' in item;
 
 const MAX_HP = 6;
@@ -152,6 +158,7 @@ export class DungeonScene extends Phaser.Scene implements Arena {
   private lock: Phaser.GameObjects.Image | null = null;
   /** Doorways that closed behind the hero, and the tiles they had. */
   private sealed: (Point & { tile: number })[] = [];
+  private keepsakes!: Keepsakes;
   /** Waits for the next frame, because others in the room may be part of the same blow. */
   private bossBeaten = false;
   private ground!: Phaser.GameObjects.Graphics;
@@ -189,6 +196,7 @@ export class DungeonScene extends Phaser.Scene implements Arena {
     this.lock = null;
     this.sealed = [];
     this.bossBeaten = false;
+    this.keepsakes = new Keepsakes(this.keepsakeHost());
     this.ghosts = [];
     this.ghostRecord = this.backdrop ? null : graveyards[mode].ghostOn(floor);
     this.strangers = this.backdrop ? [] : takeGhosts(mode, floor).slice(0, floor < 3 ? 1 : 2);
@@ -357,6 +365,18 @@ export class DungeonScene extends Phaser.Scene implements Arena {
     if (note) this.drop(note, this.spotIn(rng.pick(others.filter((room) => !ghostRooms.has(room) && room !== rooms[exitRoom])), rng));
   }
 
+  private keepsakeHost(): Host {
+    const scene = this;
+    return {
+      get now() { return scene.now; },
+      get hero() { return scene.hero; },
+      targets: () => this.enemiesOf(this.hero),
+      hurt: (target, amount, angle, knockback, soft) => this.damage(target, this.hero, amount, angle, knockback, soft ? 'burn' : 'keepsake'),
+      sfx: play,
+      sparks: (x, y, count) => this.specks.explode(count, x, y),
+    };
+  }
+
   // --- The boss -----------------------------------------------------------
 
   private get bossRoom(): { x: number; y: number; w: number; h: number } {
@@ -449,11 +469,16 @@ export class DungeonScene extends Phaser.Scene implements Arena {
       foe.destroy();
     }
     const last = this.theme.id === ENDING_PLACE;
-    this.hero.hp = last ? this.hero.maxHp : Math.min(this.hero.maxHp, this.hero.hp + BOSS_HEARTS);
+    const { leaves } = BOSSES[this.theme.id];
+    const left = !this.run.upgrades.includes(leaves);
+    if (left) this.drop({ keepsake: leaves }, { x: this.stairs.x + 25, y: this.stairs.y });
+    // With nothing new to leave, it heals fully instead.
+    this.hero.hp = last || !left ? this.hero.maxHp : Math.min(this.hero.maxHp, this.hero.hp + BOSS_HEARTS);
     play('level');
     this.bringWren();
     const { beaten, open } = bossWordsFor(this.theme.id);
-    this.announce((this.isStory ? [beaten, open, ...(last ? [this.wren ? WREN_COMES : NOBODY_COMES] : [])] : [open]).join('\n'));
+    const way = left ? `${open} Something was left beside them.` : open;
+    this.announce((this.isStory ? [beaten, way, ...(last ? [this.wren ? WREN_COMES : NOBODY_COMES] : [])] : [way]).join('\n'));
   }
 
   /** She only comes down when it is safe, and only to somebody who remembers. */
@@ -472,12 +497,12 @@ export class DungeonScene extends Phaser.Scene implements Arena {
   }
 
   private drop(item: Pickup['item'], at: { x: number; y: number }): void {
-    const texture = isArms(item) ? item.id : isNote(item) ? 'note' : item;
+    const texture = isArms(item) ? item.id : isNote(item) ? 'note' : isKeep(item) ? `keepsake-${item.keepsake}` : item;
     const image = this.add.image(at.x, at.y, texture).setDepth(-3);
     if (isArms(item)) image.setAngle(-45);
     if (isArms(item) && item.level > 0) image.setTint(0x9fe0dc);
-    // Paper is easy to miss on a pale floor, so it glimmers.
-    if (isNote(item)) this.tweens.add({ targets: image, alpha: 0.45, duration: 700, yoyo: true, repeat: -1 });
+    // Paper is easy to miss on a pale floor, so it glimmers. So do keepsakes.
+    if (isNote(item) || isKeep(item)) this.tweens.add({ targets: image, alpha: 0.45, duration: 700, yoyo: true, repeat: -1 });
     this.pickups.push({ image, item });
   }
 
@@ -584,6 +609,7 @@ export class DungeonScene extends Phaser.Scene implements Arena {
   private halt(panel: Parameters<typeof hud.showPanel>[0]): void {
     this.stopped = true;
     this.physics.world.pause();
+    carrying(this.backdrop ? storySave.load().upgrades : this.run.upgrades);
     hud.showPanel(panel);
   }
 
@@ -596,13 +622,16 @@ export class DungeonScene extends Phaser.Scene implements Arena {
   private pause(): void {
     if (this.stopped || this.over) return;
     const { upgrades } = this.run;
+    const kept = upgrades.filter(isKeepsake);
+    const learned = upgrades.filter((id) => !isKeepsake(id));
     this.halt({
       title: 'Paused',
       lines: [
         this.isStory
-          ? 'Story. If you leave, you lose this run but keep your level, XP, upgrades and weapons.'
+          ? 'Story. If you leave, you lose this run but keep your level, XP, upgrades, keepsakes and weapons.'
           : 'Fresh Grave. If you leave, this run is gone.',
-        ...(upgrades.length > 0 ? [`You know ${listUpgrades(upgrades)}.`] : []),
+        ...(learned.length > 0 ? [`You know ${listUpgrades(learned)}.`] : []),
+        ...(kept.length > 0 ? [`You carry ${kept.map(inSentence).join(', ')}. What they do is on the Notes page.`] : []),
       ],
       controls: true, name: true, button: 'Continue', onPress: () => this.resumePlay(),
       other: { button: 'Leave this run', onPress: () => this.scene.restart({ id: undefined }), deliberate: true },
@@ -634,6 +663,7 @@ export class DungeonScene extends Phaser.Scene implements Arena {
       this.hero.act(intent, step);
       this.watchHero(intent, this.hero.attacks > attacks, step);
       this.tumble();
+      this.keepsakes.update();
     }
     for (const foe of [...this.foes]) if (foe.alive) foe.think(step);
     for (const ghost of [...this.ghosts]) if (ghost.alive) ghost.think(step);
@@ -647,6 +677,7 @@ export class DungeonScene extends Phaser.Scene implements Arena {
 
     this.ground.clear();
     this.drawFires();
+    this.keepsakes.draw(this.ground);
     for (const foe of this.foes) foe.drawWarning(this.ground);
     for (const ghost of this.ghosts) ghost.drawWarning(this.ground);
     this.trails.clear();
@@ -668,7 +699,10 @@ export class DungeonScene extends Phaser.Scene implements Arena {
         distance = away;
       }
     }
-    if (intent.roll) this.lastRollAt = this.now;
+    if (intent.roll) {
+      this.lastRollAt = this.now;
+      this.keepsakes.rolled();
+    }
     if (!nearest) return;
     const toEnemy = Math.atan2(nearest.y - hero.y, nearest.x - hero.x);
     const heading = intent.moveX || intent.moveY ? Math.atan2(intent.moveY, intent.moveX) : null;
@@ -815,14 +849,17 @@ export class DungeonScene extends Phaser.Scene implements Arena {
 
   /** The closest thing the use key would act on. */
   private inReach(): { prompt: string; use: () => void } | null {
+    // Nobody should lose a keepsake by walking past it, so the stairs offer it first.
+    const left = this.pickups.find(({ item }) => isKeep(item));
     const options = [
       ...this.pickups.flatMap((pickup) => {
         const { item, image } = pickup;
         if (isArms(item)) return [{ at: image, prompt: `E: take the ${armsName(item).toLowerCase()}`, use: () => this.takeArms(pickup, item) }];
         if (isNote(item)) return [{ at: image, prompt: 'E: read the note', use: () => this.readNote(pickup, item) }];
+        if (isKeep(item)) return [this.offerKeepsake(pickup, item, image)];
         return [];
       }),
-      { at: this.stairs, prompt: this.boss ? `${bossWordsFor(this.theme.id).shut} Beat ${this.boss.displayName.replace('The', 'the')} first.` : 'E: go down', use: () => { if (!this.boss) this.goDown(); } },
+      ...(left && isKeep(left.item) ? [this.offerKeepsake(left, left.item, this.stairs)] : [{ at: this.stairs, prompt: this.boss ? `${bossWordsFor(this.theme.id).shut} Beat ${this.boss.displayName.replace('The', 'the')} first.` : 'E: go down', use: () => { if (!this.boss) this.goDown(); } }]),
       ...(this.wren ? [{ at: this.wren, prompt: 'E: talk to Wren', use: () => this.talkToWren() }] : []),
     ];
     const away = ({ at }: { at: { x: number; y: number } }) => Math.hypot(at.x - this.hero.x, at.y - this.hero.y);
@@ -848,6 +885,27 @@ export class DungeonScene extends Phaser.Scene implements Arena {
     this.keepProgress();
     if (old.id !== arms.id) this.run.habits.changedWeapon();
     play('pickup');
+  }
+
+  private offerKeepsake(pickup: Pickup, item: Keepsake, at: { x: number; y: number }) {
+    return { at, prompt: `E: take ${inSentence(item.keepsake)}`, use: () => this.takeKeepsake(pickup, item) };
+  }
+
+  private takeKeepsake(pickup: Pickup, { keepsake }: Keepsake): void {
+    this.removePickup(pickup);
+    const { run, hero } = this;
+    run.upgrades = [...run.upgrades, keepsake];
+    hero.upgrades = run.upgrades;
+    this.keepProgress();
+    play('level');
+    const { name, text } = UPGRADES[keepsake];
+    this.halt({
+      story: true,
+      title: name,
+      lines: [...(this.isStory ? [bossWordsFor(this.theme.id).keepsake] : []), text],
+      button: 'Keep it',
+      onPress: () => this.resumePlay(),
+    });
   }
 
   private readNote(pickup: Pickup, note: Note): void {
@@ -1075,9 +1133,20 @@ export class DungeonScene extends Phaser.Scene implements Arena {
     this.physics.world.pause();
   }
 
-  private damage(target: Actor, attacker: Actor, amount: number, angle: number, knockback: number): void {
-    const through = target instanceof Foe ? target.absorb(amount, angle) : amount;
+  private damage(
+    target: Actor, attacker: Actor, amount: number, angle: number, knockback: number, by: 'blow' | 'keepsake' | 'burn' = 'blow',
+  ): void {
+    if (target === this.hero && this.keepsakes.shields()) {
+      this.specks.explode(8, target.x, target.y);
+      return;
+    }
+    // Shields and lids do not stop a fire that is already burning.
+    const through = target instanceof Foe && by !== 'burn' ? target.absorb(amount, angle) : amount;
     target.hp -= through;
+    if (target === this.hero && !target.alive && this.keepsakes.saves()) {
+      target.hp = 1;
+      this.announce(`${UPGRADES.coat.name} took that one.`);
+    }
     target.push(angle, through < amount ? knockback * 0.4 : knockback);
     if (through === 0) {
       this.specks.explode(5, target.x, target.y);
@@ -1104,8 +1173,14 @@ export class DungeonScene extends Phaser.Scene implements Arena {
       this.hitStop(60);
       return;
     }
+    if (by === 'burn' && target.alive) {
+      // Too small to stagger anyone, but a boss still minds how much is left.
+      if (target === this.boss) target.onHurt();
+      return;
+    }
     this.hitStop(target.alive ? 35 : 60);
     if (target.alive) {
+      if (by === 'blow') this.keepsakes.landed(target);
       play('hit');
       target.onHurt();
       return;
@@ -1123,6 +1198,7 @@ export class DungeonScene extends Phaser.Scene implements Arena {
       return;
     }
     this.run.kills++;
+    this.keepsakes.killed(target);
     if (this.hero.has('harvest') && this.run.kills % HARVEST_KILLS === 0) this.hero.hp = Math.min(this.hero.maxHp, this.hero.hp + 1);
     this.earn(xp);
     if (target instanceof Ghost) this.layGhostToRest(target);

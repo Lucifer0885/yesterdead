@@ -62,11 +62,16 @@ describe('runs', () => {
     expect((await get('/api/ghosts?mode=grave&floor=2', loss.player))[0].victims).toBe(1);
   });
 
+  it('allows a keepsake for each floor on top of the upgrades', async () => {
+    expect((await post(run({ floor: 2, kills: 2, upgrades: ['second', 'pin', 'pencil', 'hymn'] }))).status).toBeLessThan(300);
+  });
+
   it('refuses runs that could not have happened', async () => {
     const bad = [
       run({ kills: 500 }), run({ floor: 50, seconds: 5 }), run({ kills: 60, seconds: 1 }), run({ floor: 1.5 }), run({ floor: -1 }),
       run({ arms: { id: 'spear', level: 9 } }), run({ arms: { id: 'gun', level: 0 } }), run({ habits: { ...habits, dodge: 7 } }),
       run({ mode: 'easy' }), run({ upgrades: undefined }), run({ upgrades: ['laser'] }), run({ upgrades: ['second', 'second'] }), run({ kills: 1, upgrades: ['second', 'pin'] }),
+      run({ floor: 1, upgrades: ['pencil', 'hymn'] }),
       run({ id: "x'; DROP TABLE runs" }), run({ player: '' }), run({ killer: '<b>' }), null, [], 'nope',
     ];
     for (const body of bad) expect((await post(body)).status, JSON.stringify(body)).toBe(400);

@@ -3,6 +3,7 @@ import { NOTES } from '../story';
 import { type GhostRecord, readGhosts } from './graveyard';
 import { readNotes } from './journal';
 import { freshStart, type Progress, readProgress } from './progress';
+import { isKeepsake } from './upgrades';
 
 export interface StoryData {
   progress: Progress;
@@ -20,7 +21,8 @@ const count = (n: number, thing: string): string => `${n} ${thing}${n === 1 ? ''
 
 export function describeStory({ progress, notes, ghosts }: StoryData): string {
   const { growth, upgrades, armory } = progress;
-  return `Level ${growth.level}, ${count(upgrades.length, 'upgrade')}, ${count(Object.keys(armory).length, 'weapon')}, ` +
+  const keepsakes = upgrades.filter(isKeepsake).length;
+  return `Level ${growth.level}, ${count(upgrades.length - keepsakes, 'upgrade')}, ${keepsakes > 0 ? `${count(keepsakes, 'keepsake')}, ` : ''}${count(Object.keys(armory).length, 'weapon')}, ` +
     `${notes.length} of ${NOTES.length} notes, ${count(Object.keys(ghosts).length, 'ghost')} waiting.`;
 }
 

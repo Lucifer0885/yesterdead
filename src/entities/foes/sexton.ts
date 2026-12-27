@@ -1,6 +1,7 @@
 /** The Crypt, today. He keeps the graves, and one of them is empty. */
 import type * as Phaser from 'phaser';
 import { type Sight, warnCone, warnShot } from '../foe';
+import { drawStone } from '../stone';
 import { Boss } from './boss';
 
 type Move = 'dig' | 'graves' | 'earth' | 'toll';
@@ -83,12 +84,7 @@ export class Sexton extends Boss<Move> {
     this.stones = this.stones.filter(({ until }) => now < until);
     for (const { x, y, until } of this.stones) {
       const up = Math.min(1, (until - now) / 250, (GRAVE.standsMs - (until - now)) / 60);
-      g.fillStyle(0x17131d, 0.8 * up);
-      g.fillEllipse(x, y + 4, 22, 11);
-      g.fillStyle(0x8a7a84, up);
-      g.fillRect(x - 5, y + 4 - 13 * up, 10, 13 * up);
-      g.fillStyle(0xc9b9c4, up);
-      g.fillRect(x - 4, y + 2 - 13 * up, 8, 2);
+      drawStone(g, x, y, up);
     }
     if (this.mood === 'attack' && this.doing === 'toll') {
       g.lineStyle(2, 0xf0b541, 0.6 * (1 - this.progress));

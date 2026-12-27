@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { WEAPON_IDS } from '../src/entities/weapons';
 import { Rng } from '../src/logic/rng';
-import { fits, gain, ghostKnows, isUpgrades, listUpgrades, offer, UPGRADES, type UpgradeId, xpFor } from '../src/logic/upgrades';
+import { fits, gain, ghostKnows, isKeepsake, isUpgrades, listUpgrades, offer, UPGRADES, type UpgradeId, xpFor } from '../src/logic/upgrades';
 
 describe('experience', () => {
   it('gives a pick per level and keeps what is left over', () => {
@@ -22,7 +22,7 @@ describe('offers', () => {
           const options = offer(known, weapon, mode, rng);
           if (options.length === 0) break;
           expect(new Set(options).size).toBe(options.length);
-          expect(options.every((id) => fits(id, weapon))).toBe(true);
+          expect(options.every((id) => fits(id, weapon) && !isKeepsake(id))).toBe(true);
           if (known.length < 2) expect(options.filter((id) => 'weapon' in UPGRADES[id]).length).toBeGreaterThan(0);
           known.push(options[rng.int(0, options.length - 1)]);
           expect(isUpgrades(known)).toBe(true);
@@ -35,6 +35,7 @@ describe('offers', () => {
 
 describe('ghosts and saves', () => {
   it('ghosts keep only what they can use', () => {
+    expect(ghostKnows(['pencil', 'coat'], 'sword')).toEqual([]);
     expect(ghostKnows(['whirl', 'twin', 'riposte', 'heart', 'heart'], 'sword')).toEqual(['whirl', 'heart', 'heart']);
   });
 

@@ -46,6 +46,8 @@ describe('save codes', () => {
     expect(isUntouched(readCode(writeCode(newStory())) as StoryData)).toBe(true);
     expect(isUntouched(story)).toBe(false);
     expect(describeStory(story)).toBe('Level 5, 3 upgrades, 2 weapons, 2 of 9 notes, 2 ghosts waiting.');
+    const kept = { ...story, progress: { ...story.progress, upgrades: ['whirl', 'pencil'] as const } };
+    expect(describeStory({ ...kept, progress: { ...kept.progress, upgrades: [...kept.progress.upgrades] } })).toContain('1 upgrade, 1 keepsake, 2 weapons');
   });
 
   it('replace what was saved before', () => {

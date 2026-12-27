@@ -103,6 +103,8 @@ export interface BossWords {
   /** What is wrong with the stairs until then, and after. */
   shut: string;
   open: string;
+  /** What its keepsake is. */
+  keepsake: string;
 }
 
 export const BOSS_WORDS: Record<string, BossWords> = {
@@ -110,27 +112,32 @@ export const BOSS_WORDS: Record<string, BossWords> = {
     line: 'He has your coffin open and a pencil behind his ear.',
     beaten: 'He writes you down as buried and leaves it at that.',
     shut: 'A gravestone lies over the stairs.', open: 'The gravestone cracks. The stairs are open.',
+    keepsake: 'The pencil from behind his ear. The last name he wrote with it is yours.',
   },
   chapel: {
     line: 'It has been playing since the funeral. It has been waiting for you to sit down.',
     beaten: 'The last note goes on for a while, and then it is only water.',
     shut: 'The stairs are under water.', open: 'The water drains away. The stairs are open.',
+    keepsake: 'One wet sheet of music. The first hymn was for Wren. This one is yours.',
   },
   garden: {
     line: 'He has come back for the other half of the money.',
     beaten: 'He looks at you the way he did the first time, and says sorry again.',
     shut: 'Roots have grown over the stairs.', open: 'The roots let go. The stairs are open.',
+    keepsake: 'The money you paid him in advance, all of it. He never spent any.',
   },
   foundry: {
     line: 'Same day, paid double, no name given. It wants to know if the knife was any good.',
     beaten: 'The fire goes out. In the dark it sounds like somebody hanging up an apron.',
     shut: 'An iron hatch covers the stairs.', open: 'The hatch falls in. The stairs are open.',
+    keepsake: 'The coal your knife was made over. It has not gone out.',
   },
   winter: {
     day: "Nearly nine o'clock",
     line: "It is wearing Wren's coat. There is nobody in the hood.",
     beaten: 'The lake goes back outside.',
     shut: 'The stairs are frozen over.', open: 'The ice melts. The stairs are open.',
+    keepsake: "Wren's coat, and it is dry. The lake had only borrowed it.",
   },
 };
 

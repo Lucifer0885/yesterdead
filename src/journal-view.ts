@@ -1,3 +1,4 @@
+import { isKeepsake, UPGRADES, type UpgradeId } from './logic/upgrades';
 import { journal } from './saves';
 import { chapterFor, NOTES } from './story';
 import { THEMES } from './themes';
@@ -17,8 +18,27 @@ export function refreshJournalButton(): void {
   open.textContent = `Notes ${journal.count}/${NOTES.length}`;
 }
 
+let carried: UpgradeId[] = [];
+
+/** Whose keepsakes the page shows: this run's, or the story's on the title screen. */
+export function carrying(upgrades: readonly UpgradeId[]): void {
+  carried = upgrades.filter(isKeepsake);
+}
+
+function keepsakes(): HTMLElement[] {
+  if (carried.length === 0) return [];
+  const section = document.createElement('section');
+  add(section, 'h3', 'Keepsakes you carry');
+  for (const id of carried) {
+    add(section, 'h4', UPGRADES[id].name);
+    add(section, 'p', UPGRADES[id].text);
+  }
+  return [section];
+}
+
 open.addEventListener('click', () => {
   list.replaceChildren(
+    ...keepsakes(),
     ...THEMES.map((theme) => {
       const section = document.createElement('section');
       add(section, 'h3', `${theme.name}, ${chapterFor(theme.id).day.toLowerCase()}`);

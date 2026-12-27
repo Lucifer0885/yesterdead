@@ -1,5 +1,5 @@
 import type * as Phaser from 'phaser';
-import { FOE_SPRITES, HUSK_COLOURS } from './foe-art';
+import { FOE_SPRITES, HUSK_COLOURS, KEEPSAKE_SPRITES } from './foe-art';
 
 const PALETTE: Record<string, string> = {
   h: '#a8402f', // player's cloak
@@ -144,6 +144,7 @@ type Art = [rows: string[], palette: Record<string, string>];
 const ART: Record<string, Art> = {
   ...Object.fromEntries(Object.entries({ ...SPRITES, ...FOE_SPRITES }).map(([key, rows]): [string, Art] => [key, [rows, PALETTE]])),
   ...Object.fromEntries(Object.entries(HUSK_COLOURS).map(([place, [g, G, r, R]]): [string, Art] => [`husk-${place}`, [HUSK, { ...PALETTE, g, G, r, R }]])),
+  ...Object.fromEntries(Object.entries(KEEPSAKE_SPRITES).map(([id, rows]): [string, Art] => [`keepsake-${id}`, [rows, PALETTE]])),
   ghost: [SPRITES.player, GHOST_PALETTE],
   stranger: [SPRITES.player, STRANGER_PALETTE],
   wren: [WREN, WREN_PALETTE],

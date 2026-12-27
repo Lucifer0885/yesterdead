@@ -4,7 +4,8 @@ import { bossHp, BOSSES, ROSTERS, statsOf } from '../src/logic/foes';
 import { distanceField } from '../src/logic/grid';
 import { crackAngles, type LakeMove, nextMove, onCrack, stageOf } from '../src/logic/lake';
 import { Rng } from '../src/logic/rng';
-import { FOE_SPRITES } from '../src/foe-art';
+import { FOE_SPRITES, KEEPSAKE_SPRITES } from '../src/foe-art';
+import { isKeepsake, UPGRADE_IDS } from '../src/logic/upgrades';
 import { bossWordsFor } from '../src/story';
 import { THEMES } from '../src/themes';
 
@@ -20,6 +21,16 @@ describe('bosses', () => {
       expect(bossWordsFor(id).shut, id).not.toBe('');
       expect(bossHp(kind, 1)).toBeGreaterThan(bossHp(kind, 0));
     }
+  });
+
+  it('each leave a keepsake of their own, with a picture and a line about it', () => {
+    const left = THEMES.map(({ id }) => BOSSES[id].leaves);
+    expect([...left].sort()).toEqual(UPGRADE_IDS.filter(isKeepsake).sort());
+    for (const id of left) {
+      const rows = KEEPSAKE_SPRITES[id];
+      expect(new Set(rows.map((row) => row.length)).size, id).toBe(1);
+    }
+    for (const { id } of THEMES) expect(bossWordsFor(id).keepsake, id).not.toBe('');
   });
 
   it.each(THEMES)('gets a big empty room in $name whose doorways can be shut, over many seeds', ({ id, layout }) => {

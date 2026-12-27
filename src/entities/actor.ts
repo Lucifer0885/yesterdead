@@ -9,7 +9,7 @@ import type { Foe } from './foe';
 export type Side = 'player' | 'foe';
 
 export interface Shot {
-  texture: 'arrow' | 'spit' | 'wind' | 'bubble';
+  texture: 'arrow' | 'spit' | 'wind' | 'bubble' | 'clod' | 'knife';
   angle: number;
   speed: number;
   damage: number;

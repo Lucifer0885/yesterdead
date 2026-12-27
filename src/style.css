@@ -6,7 +6,7 @@
   --stone: #9c8ea8;
   --ghost: #9fe0dc;
   --stranger: #d3a6ea;
-  --lake: #8fb8e8;
+  --boss: #f0b541;
 }
 
 * { box-sizing: border-box; }
@@ -56,8 +56,8 @@ html, body {
 #rival { position: absolute; top: 20px; left: 50%; width: min(300px, 34vw); transform: translateX(-50%); text-align: center; color: var(--ghost); }
 #rival.stranger { color: var(--stranger); }
 #rival.stranger #rival-health { background: var(--stranger); }
-#rival.boss { width: min(460px, 44vw); color: var(--lake); }
-#rival.boss #rival-health { background: var(--lake); }
+#rival.boss { width: min(460px, 44vw); color: var(--boss); }
+#rival.boss #rival-health { background: var(--boss); }
 #rival-bar { height: 10px; margin-top: 4px; background: #3a2f48; }
 #rival-health { height: 100%; background: var(--ghost); }
 #announce { margin-top: 14px; opacity: 0; white-space: pre-line; font-size: 22px; color: var(--ghost); }

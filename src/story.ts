@@ -94,14 +94,49 @@ export const NOTES: Note[] = [
 
 export const ENDING_PLACE = 'winter';
 
-/** The lake is waiting on the last stairs, every time. */
-export const BOSS = {
-  arrive: { day: "Nearly nine o'clock", line: "It is wearing Wren's coat. There is nobody in the hood." },
-  beaten: 'The lake goes back outside. The stairs are clear.',
-  wren: 'Somebody is coming down to see what the noise was.',
-  /** Not every note has been found yet. */
-  nobody: 'You call up to the hall, but you have forgotten who you are calling.',
+/** The words around each boss. In Fresh Grave only `shut` and `open` are used. */
+export interface BossWords {
+  /** Shown as it comes up. The day is the chapter's own if missing. */
+  day?: string;
+  line: string;
+  beaten: string;
+  /** What is wrong with the stairs until then, and after. */
+  shut: string;
+  open: string;
+}
+
+export const BOSS_WORDS: Record<string, BossWords> = {
+  crypt: {
+    line: 'He has your coffin open and a pencil behind his ear.',
+    beaten: 'He writes you down as buried and leaves it at that.',
+    shut: 'A gravestone lies over the stairs.', open: 'The gravestone cracks. The stairs are open.',
+  },
+  chapel: {
+    line: 'It has been playing since the funeral. It has been waiting for you to sit down.',
+    beaten: 'The last note goes on for a while, and then it is only water.',
+    shut: 'The stairs are under water.', open: 'The water drains away. The stairs are open.',
+  },
+  garden: {
+    line: 'He has come back for the other half of the money.',
+    beaten: 'He looks at you the way he did the first time, and says sorry again.',
+    shut: 'Roots have grown over the stairs.', open: 'The roots let go. The stairs are open.',
+  },
+  foundry: {
+    line: 'Same day, paid double, no name given. It wants to know if the knife was any good.',
+    beaten: 'The fire goes out. In the dark it sounds like somebody hanging up an apron.',
+    shut: 'An iron hatch covers the stairs.', open: 'The hatch falls in. The stairs are open.',
+  },
+  winter: {
+    day: "Nearly nine o'clock",
+    line: "It is wearing Wren's coat. There is nobody in the hood.",
+    beaten: 'The lake goes back outside.',
+    shut: 'The stairs are frozen over.', open: 'The ice melts. The stairs are open.',
+  },
 };
+
+/** After the last boss, depending on whether every note has been found. */
+export const WREN_COMES = 'Somebody is coming down to see what the noise was.';
+export const NOBODY_COMES = 'You call up to the hall, but you have forgotten who you are calling.';
 
 export const ENDING = {
   question: {
@@ -125,4 +160,10 @@ export const chapterFor = (place: string): Chapter => {
   const chapter = CHAPTERS.find((entry) => entry.place === place);
   if (!chapter) throw new Error(`No chapter for ${place}`);
   return chapter;
+};
+
+export const bossWordsFor = (place: string): BossWords => {
+  const words = BOSS_WORDS[place];
+  if (!words) throw new Error(`No boss words for ${place}`);
+  return words;
 };

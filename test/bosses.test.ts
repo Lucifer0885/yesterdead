@@ -1,25 +1,33 @@
 import { describe, expect, it } from 'vitest';
-import { ARENA, centre, doorways, generateDungeon } from '../src/logic/dungeon';
-import { bossHp, BOSSES, ROSTERS } from '../src/logic/foes';
+import { centre, doorways, generateDungeon } from '../src/logic/dungeon';
+import { bossHp, BOSSES, ROSTERS, statsOf } from '../src/logic/foes';
 import { distanceField } from '../src/logic/grid';
 import { crackAngles, type LakeMove, nextMove, onCrack, stageOf } from '../src/logic/lake';
 import { Rng } from '../src/logic/rng';
-import { ENDING_PLACE } from '../src/story';
+import { FOE_SPRITES } from '../src/foe-art';
+import { bossWordsFor } from '../src/story';
 import { THEMES } from '../src/themes';
 
-describe('the lake', () => {
-  it('waits at the end of the last place and never walks around in it', () => {
-    expect(Object.keys(BOSSES)).toEqual([ENDING_PLACE]);
-    for (const roster of Object.values(ROSTERS)) expect(Object.keys(roster)).not.toContain('lake');
-    expect(bossHp('lake', 1)).toBeGreaterThan(bossHp('lake', 0));
+describe('bosses', () => {
+  it('has one of its own at the end of every place, and never among the others', () => {
+    const kinds = THEMES.map(({ id }) => BOSSES[id].kind);
+    expect(new Set(kinds).size).toBe(THEMES.length);
+    for (const { id } of THEMES) {
+      const { kind } = BOSSES[id];
+      for (const roster of Object.values(ROSTERS)) expect(Object.keys(roster)).not.toContain(kind);
+      expect(statsOf(kind).boss && statsOf(kind).story && statsOf(kind).hint, kind).toBeTruthy();
+      expect(FOE_SPRITES[kind], kind).toBeDefined();
+      expect(bossWordsFor(id).shut, id).not.toBe('');
+      expect(bossHp(kind, 1)).toBeGreaterThan(bossHp(kind, 0));
+    }
   });
 
-  it('gets a big empty room whose doorways can be shut, over many seeds', () => {
-    const { layout } = THEMES.find(({ id }) => id === ENDING_PLACE)!;
-    for (let seed = 0; seed < 300; seed++) {
-      const { grid, rooms, startRoom, exitRoom } = generateDungeon(new Rng(seed), layout, true);
+  it.each(THEMES)('gets a big empty room in $name whose doorways can be shut, over many seeds', ({ id, layout }) => {
+    const arena = BOSSES[id].room;
+    for (let seed = 0; seed < 150; seed++) {
+      const { grid, rooms, startRoom, exitRoom } = generateDungeon(new Rng(seed), layout, arena);
       const room = rooms[exitRoom];
-      expect(room.w >= ARENA.w && room.h >= ARENA.h, `seed ${seed}`).toBe(true);
+      expect(room.w >= arena.w && room.h >= arena.h, `seed ${seed}`).toBe(true);
       for (let y = room.y; y < room.y + room.h; y++) for (let x = room.x; x < room.x + room.w; x++) expect(grid.isOpen(x, y)).toBe(true);
       const reach = () => distanceField(grid, centre(rooms[startRoom]))[centre(room).y * grid.width + centre(room).x];
       const before = reach();
@@ -32,6 +40,9 @@ describe('the lake', () => {
     }
   });
 
+});
+
+describe('the lake', () => {
   it('changes at a third and two thirds of its health', () => {
     expect([90, 61, 60, 31, 30, 1, 0].map((hp) => stageOf(hp, 90))).toEqual([0, 0, 1, 1, 2, 2, 2]);
   });

@@ -149,6 +149,40 @@ const ART: Record<string, Art> = {
   wren: [WREN, WREN_PALETTE],
 };
 
+type Rect = [x: number, y: number, w: number, h: number];
+
+/** What covers the stairs of each place until its boss is beaten. Big enough to hide them. */
+const LOCKS: Record<string, [colour: string, ...rects: Rect[]][]> = {
+  crypt: [
+    ['#4b4054', [2, 0, 24, 24], [0, 3, 28, 18]],
+    ['#8a7a84', [3, 1, 22, 20], [1, 4, 26, 15]],
+    ['#b8a9b4', [3, 1, 22, 1], [1, 4, 1, 14]],
+    ['#4b4054', [13, 4, 2, 9], [10, 6, 8, 2], [6, 15, 16, 1], [8, 17, 12, 1]],
+  ],
+  chapel: [
+    ['#1f6c7c', [2, 0, 24, 24], [0, 3, 28, 18]],
+    ['#17505e', [5, 3, 18, 18], [3, 6, 22, 12]],
+    ['#8fd0cf', [6, 5, 7, 1], [15, 9, 8, 1], [5, 14, 6, 1], [14, 18, 7, 1], [2, 1, 10, 1]],
+  ],
+  garden: [
+    ['rgba(20, 16, 10, 0.75)', [2, 2, 24, 20]],
+    ['#5f4531', [0, 3, 28, 3], [0, 10, 28, 3], [0, 18, 28, 3], [4, 0, 3, 24], [13, 0, 3, 24], [21, 0, 3, 24]],
+    ['#9a7650', [0, 3, 13, 1], [13, 10, 15, 1], [0, 18, 9, 1], [4, 0, 1, 10], [13, 12, 1, 12], [21, 0, 1, 14]],
+    ['#7d9a4c', [8, 1, 3, 2], [17, 7, 3, 2], [25, 14, 3, 2], [1, 14, 3, 2], [9, 21, 3, 2]],
+  ],
+  foundry: [
+    ['#2d2930', [0, 0, 28, 24]],
+    ['#59535f', [1, 1, 26, 22]],
+    ['#45404a', [3, 3, 22, 18]],
+    ['#2d2930', [13, 1, 2, 22], [3, 11, 22, 1]],
+    ['#94604a', [2, 2, 2, 2], [24, 2, 2, 2], [2, 20, 2, 2], [24, 20, 2, 2], [10, 10, 8, 4]],
+  ],
+  winter: [
+    ['rgba(143, 184, 232, 0.72)', [2, 0, 24, 24], [0, 2, 2, 20], [26, 2, 2, 20]],
+    ['#dbe9f5', [2, 0, 24, 1], [0, 2, 1, 14], [5, 5, 6, 1], [10, 6, 1, 5], [11, 10, 7, 1], [17, 11, 1, 6], [20, 4, 3, 1]],
+  ],
+};
+
 export function createTextures(scene: Phaser.Scene): void {
   for (const [key, [rows, palette]] of Object.entries(ART)) {
     const width = rows[0].length;
@@ -172,14 +206,14 @@ export function createTextures(scene: Phaser.Scene): void {
   shadow.ctx.fillRect(1, 1, 12, 4);
   shadow.texture.refresh();
 
-  // Ice over the stairs, thin enough to see them.
-  const frozen = context(scene, 'frozen', 28, 24);
-  frozen.ctx.fillStyle = 'rgba(143, 184, 232, 0.72)';
-  frozen.ctx.fillRect(2, 0, 24, 24);
-  frozen.ctx.fillRect(0, 2, 28, 20);
-  frozen.ctx.fillStyle = '#dbe9f5';
-  for (const [x, y, w, h] of [[2, 0, 24, 1], [0, 2, 1, 14], [5, 5, 6, 1], [10, 6, 1, 5], [11, 10, 7, 1], [17, 11, 1, 6], [20, 4, 3, 1]]) frozen.ctx.fillRect(x, y, w, h);
-  frozen.texture.refresh();
+  for (const [place, parts] of Object.entries(LOCKS)) {
+    const lock = context(scene, `lock-${place}`, 28, 24);
+    for (const [colour, ...rects] of parts) {
+      lock.ctx.fillStyle = colour;
+      for (const [x, y, w, h] of rects) lock.ctx.fillRect(x, y, w, h);
+    }
+    lock.texture.refresh();
+  }
 
   const speck = context(scene, 'speck', 2, 2);
   speck.ctx.fillStyle = '#ffffff';

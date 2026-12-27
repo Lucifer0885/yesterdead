@@ -3,7 +3,7 @@ import type { Actor, Arena, Shot, Swing } from '../entities/actor';
 import { Fighter, PLAYER_STYLE } from '../entities/fighter';
 import { Foe } from '../entities/foe';
 import { createFoe } from '../entities/foes';
-import { Lake } from '../entities/foes/lake';
+import { Boss } from '../entities/foes/boss';
 import { Ghost } from '../entities/ghost';
 import { type Arms, armsName, MAX_LEVEL, WEAPON_IDS, type WeaponId, WEAPONS } from '../entities/weapons';
 import { hud } from '../hud';
@@ -23,7 +23,7 @@ import { fetchGhosts, newId, sendRun, takeGhosts } from '../online';
 import { play, type SoundName, toggleMute, unlockSound } from '../sound';
 import { whenStoryChanges } from '../save-view';
 import { graveyards, journal, met, storySave } from '../saves';
-import { BOSS, chapterFor, ENDING, ENDING_PLACE, type Note, NOTES } from '../story';
+import { bossWordsFor, chapterFor, ENDING, ENDING_PLACE, NOBODY_COMES, type Note, NOTES, WREN_COMES } from '../story';
 import { createTextures } from '../textures';
 import { type Theme, themeFor, THEMES } from '../themes';
 import { createPlace, TILE, Tiles } from '../tiles';
@@ -92,6 +92,8 @@ const PIN_RANGE = 20;
 const HARVEST_KILLS = 10;
 /** New flames are seen before they are felt. */
 const KINDLE_MS = 300;
+/** What beating a boss gives back. The last one heals fully. */
+const BOSS_HEARTS = 3;
 /** The hero must be this far into a boss's room before it closes. */
 const DOORSTEP = 22;
 /** Shorter than on arrival, because the fight has started. */
@@ -146,8 +148,8 @@ export class DungeonScene extends Phaser.Scene implements Arena {
   /** Comes to the stairs of the last place once the lake is beaten and every note is found. */
   private wren: Phaser.GameObjects.Image | null = null;
   /** Holds the stairs until it is beaten. */
-  private boss: Lake | null = null;
-  private ice: Phaser.GameObjects.Image | null = null;
+  private boss: Boss | null = null;
+  private lock: Phaser.GameObjects.Image | null = null;
   /** Doorways that closed behind the hero, and the tiles they had. */
   private sealed: (Point & { tile: number })[] = [];
   /** Waits for the next frame, because others in the room may be part of the same blow. */
@@ -184,7 +186,7 @@ export class DungeonScene extends Phaser.Scene implements Arena {
     this.foes = [];
     this.wren = null;
     this.boss = null;
-    this.ice = null;
+    this.lock = null;
     this.sealed = [];
     this.bossBeaten = false;
     this.ghosts = [];
@@ -209,7 +211,7 @@ export class DungeonScene extends Phaser.Scene implements Arena {
   create(): void {
     if (!this.textures.exists('player')) createTextures(this);
     const rng = new Rng(Math.floor(Math.random() * 2 ** 32));
-    this.dungeon = generateDungeon(rng, this.theme.layout, BOSSES[this.theme.id] !== undefined);
+    this.dungeon = generateDungeon(rng, this.theme.layout, BOSSES[this.theme.id].room);
     this.grid = this.dungeon.grid;
     const place = createPlace(this, this.theme);
     this.walls = this.buildMap(rng, place.tiles);
@@ -321,8 +323,7 @@ export class DungeonScene extends Phaser.Scene implements Arena {
   private populate(rng: Rng): void {
     const { rooms, startRoom, exitRoom } = this.dungeon;
     const others = rooms.filter((_, index) => index !== startRoom);
-    const boss = BOSSES[this.theme.id];
-    if (boss) this.placeBoss(boss, rooms[exitRoom]);
+    this.placeBoss(BOSSES[this.theme.id].kind, rooms[exitRoom]);
     // Each ghost gets a room to itself, away from the stairs, so the fight is a duel.
     const choices = others.filter((room) => room !== rooms[exitRoom]);
     const ghostRooms = new Set<Room>();
@@ -337,7 +338,7 @@ export class DungeonScene extends Phaser.Scene implements Arena {
     for (const stranger of this.strangers) place(stranger, stranger);
     for (const room of others) {
       if (ghostRooms.has(room)) continue;
-      if (boss && room === rooms[exitRoom]) continue;
+      if (room === rooms[exitRoom]) continue;
       const count = Math.min(7, rng.int(2, 3) + Math.floor(this.run.floor / 2));
       for (const kind of fillRoom(this.theme.id, count, rng)) {
         const spot = this.spotIn(room, rng);
@@ -353,7 +354,7 @@ export class DungeonScene extends Phaser.Scene implements Arena {
       if (room && weapon) this.drop({ id: weapon, level: this.run.armory[weapon] ?? 0 }, this.toWorld(centre(room)));
     }
     const note = this.isStory ? journal.nextIn(this.theme.id) : null;
-    if (note) this.drop(note, this.spotIn(rng.pick(others.filter((room) => !ghostRooms.has(room) && !(boss && room === rooms[exitRoom]))), rng));
+    if (note) this.drop(note, this.spotIn(rng.pick(others.filter((room) => !ghostRooms.has(room) && room !== rooms[exitRoom])), rng));
   }
 
   // --- The boss -----------------------------------------------------------
@@ -366,16 +367,16 @@ export class DungeonScene extends Phaser.Scene implements Arena {
   private placeBoss(kind: FoeKind, room: Room): void {
     const at = this.toWorld(centre(room));
     const boss = createFoe(this, at.x, at.y, kind, this.theme.id);
-    if (!(boss instanceof Lake)) throw new Error(`${kind} is not a boss`);
+    if (!(boss instanceof Boss)) throw new Error(`${kind} is not a boss`);
     boss.hp = boss.maxHp = bossHp(kind, Math.floor((this.run.floor - 1) / THEMES.length));
     this.boss = boss;
     this.foes.push(boss);
-    this.ice = this.add.image(at.x, at.y, 'frozen').setDepth(-7);
-    // The lake has come in over the floor.
+    this.lock = this.add.image(at.x, at.y, `lock-${this.theme.id}`).setDepth(-7);
+    const { wash, line } = this.theme.lair;
     const { x, y, w, h } = this.bossRoom;
     const sheet = this.add.graphics().setDepth(-9);
-    sheet.fillStyle(0x14264a, 0.75).fillRect(x, y, w, h);
-    sheet.lineStyle(1, 0x8fb8e8, 0.28);
+    sheet.fillStyle(wash, 0.72).fillRect(x, y, w, h);
+    sheet.lineStyle(1, line, 0.28);
     const rng = new Rng(room.x * 100 + room.y);
     for (let i = 0; i < 9; i++) {
       let from = { x: rng.int(x, x + w), y: rng.int(y, y + h) };
@@ -387,7 +388,7 @@ export class DungeonScene extends Phaser.Scene implements Arena {
     }
   }
 
-  /** Once the hero is properly inside, the doorways freeze shut and the boss comes up. */
+  /** Once the hero is properly inside, the doorways shut and the boss comes up. */
   private meetBoss(): void {
     const { boss, hero, grid } = this;
     if (!boss || boss.awake || !hero.alive) return;
@@ -410,7 +411,8 @@ export class DungeonScene extends Phaser.Scene implements Arena {
     this.mapChanged();
     play('crash');
     boss.rise(this.bossRoom);
-    hud.arrive(this.isStory ? BOSS.arrive.day : `Floor ${this.run.floor}`, boss.displayName, this.isStory ? BOSS.arrive.line : '', BOSS_TITLE_MS);
+    const { day = chapterFor(this.theme.id).day, line } = bossWordsFor(this.theme.id);
+    hud.arrive(this.isStory ? day : `Floor ${this.run.floor}`, boss.displayName, this.isStory ? line : '', BOSS_TITLE_MS);
     hud.announce('');
     this.quietUntil = this.now + BOSS_TITLE_MS;
   }
@@ -423,8 +425,8 @@ export class DungeonScene extends Phaser.Scene implements Arena {
   private bossGone(): void {
     this.bossBeaten = false;
     this.boss = null;
-    this.ice?.destroy();
-    this.ice = null;
+    this.lock?.destroy();
+    this.lock = null;
     for (const { x, y, tile } of this.sealed) {
       this.grid.carve(x, y);
       this.walls.putTileAt(tile, x, y);
@@ -432,7 +434,13 @@ export class DungeonScene extends Phaser.Scene implements Arena {
     }
     this.sealed = [];
     this.mapChanged();
-    // What it sent up goes with it.
+    // What it sent for or threw goes with it.
+    this.fires = [];
+    this.projectiles = this.projectiles.filter(({ image, owner }) => {
+      if (owner === this.hero) return true;
+      image.destroy();
+      return false;
+    });
     const { x, y, w, h } = this.bossRoom;
     const drowned = this.foes.filter((foe) => foe.x > x && foe.y > y && foe.x < x + w && foe.y < y + h);
     this.foes = this.foes.filter((foe) => !drowned.includes(foe));
@@ -440,10 +448,12 @@ export class DungeonScene extends Phaser.Scene implements Arena {
       this.specks.explode(12, foe.x, foe.y);
       foe.destroy();
     }
-    this.hero.hp = this.hero.maxHp;
+    const last = this.theme.id === ENDING_PLACE;
+    this.hero.hp = last ? this.hero.maxHp : Math.min(this.hero.maxHp, this.hero.hp + BOSS_HEARTS);
     play('level');
     this.bringWren();
-    this.announce([BOSS.beaten, ...(this.isStory ? [this.wren ? BOSS.wren : BOSS.nobody] : [])].join('\n'));
+    const { beaten, open } = bossWordsFor(this.theme.id);
+    this.announce((this.isStory ? [beaten, open, ...(last ? [this.wren ? WREN_COMES : NOBODY_COMES] : [])] : [open]).join('\n'));
   }
 
   /** She only comes down when it is safe, and only to somebody who remembers. */
@@ -812,7 +822,7 @@ export class DungeonScene extends Phaser.Scene implements Arena {
         if (isNote(item)) return [{ at: image, prompt: 'E: read the note', use: () => this.readNote(pickup, item) }];
         return [];
       }),
-      { at: this.stairs, prompt: this.boss ? 'The stairs are frozen over' : 'E: go down', use: () => { if (!this.boss) this.goDown(); } },
+      { at: this.stairs, prompt: this.boss ? `${bossWordsFor(this.theme.id).shut} Beat ${this.boss.displayName.replace('The', 'the')} first.` : 'E: go down', use: () => { if (!this.boss) this.goDown(); } },
       ...(this.wren ? [{ at: this.wren, prompt: 'E: talk to Wren', use: () => this.talkToWren() }] : []),
     ];
     const away = ({ at }: { at: { x: number; y: number } }) => Math.hypot(at.x - this.hero.x, at.y - this.hero.y);

@@ -1,20 +1,15 @@
 /** What Wren went through the ice into. It has come indoors to collect her. */
 import type * as Phaser from 'phaser';
 import type { FoeKind } from '../../logic/foes';
-import { crackAngles, type LakeMove, nextMove, onCrack, stageOf } from '../../logic/lake';
-import { Rng } from '../../logic/rng';
-import type { Actor } from '../actor';
-import { Foe, type Sight, type Stage, warnCircle, warnCone } from '../foe';
-
-/** The room it fights in, in world units. */
-export interface Pond { x: number; y: number; w: number; h: number }
+import { crackAngles, type LakeMove, nextMove, onCrack } from '../../logic/lake';
+import { type Sight, type Stage, warnCircle, warnCone } from '../foe';
+import { Boss, type Timing } from './boss';
 
 interface Hole { x: number; y: number; warnAt: number; openAt: number; until: number; open: boolean }
 
-type Doing = LakeMove | 'rise' | 'sink';
+type Move = LakeMove | 'sink';
 
-/** Milliseconds: the warning, the move itself, and the rest after it, which is the time to hit it. */
-const MOVES: Record<Doing, { windup: number; attack: number; rest: number }> = {
+const MOVES: Record<Move | 'rise', Timing> = {
   rise: { windup: 0, attack: 1300, rest: 700 },
   sink: { windup: 0, attack: 3000, rest: 1300 },
   slap: { windup: 480, attack: 170, rest: 800 },
@@ -30,69 +25,34 @@ const CRACK = { length: 240, width: 9 };
 const PULL_SPEED = 58;
 const BURST = { radius: 46, damage: 2 };
 const SURFACE = { radius: 34, warnMs: 950 };
-/** It walks at you for this long between moves. */
-const STRIDE_MS = 550;
-/** A stunning blow only works this often, or it would never get to move. */
-const DAZE_EVERY_MS = 6000;
 /** Knockback fades over this long, see Actor.drive. */
 const FADE_MS = 70;
 
 const WATER = 0x0b1626;
 const ICE = 0xdbe9f5;
 
-export class Lake extends Foe {
+export class Lake extends Boss<Move> {
+  protected readonly moves = MOVES;
   protected override readonly commitMs = 260;
-  private readonly rng = new Rng(Math.floor(Math.random() * 2 ** 32));
-  private pond: Pond = { x: 0, y: 0, w: 0, h: 0 };
-  private doing: Doing = 'rise';
-  private last: LakeMove | null = null;
-  private stage = 0;
   private holes: Hole[] = [];
   private cracks: number[] = [];
   /** At its angriest it cracks the ice a second time, between the first lines. */
   private cracksAgain = false;
   private calledUp = false;
   private surfacing = false;
-  private dazedAt = -Infinity;
 
   constructor(arena: Stage, x: number, y: number, kind: FoeKind, texture?: string) {
     super(arena, x, y, kind, texture);
     this.setVisible(false);
-    // Nothing shoves a lake aside.
-    this.setImmovable(true);
   }
 
-  /** The fight starts. */
-  rise(pond: Pond): void {
-    this.pond = pond;
-    this.start('rise');
-    this.arena.sfx('deep');
+  protected override get hidden(): boolean {
+    return super.hidden || (this.mood === 'attack' && this.doing === 'sink');
   }
 
-  private get under(): boolean {
-    return !this.awake || (this.mood === 'attack' && (this.doing === 'sink' || this.doing === 'rise'));
-  }
-
-  override get exposed(): boolean {
-    return !this.under;
-  }
-
-  /** It waits under the ice until the scene wakes it. */
-  protected override notices(): boolean {
-    return false;
-  }
-
-  protected override get times() {
-    const { windup, attack, rest } = MOVES[this.doing];
-    // Each stage leaves less time to rest, but always some.
-    return { windup, attack, recovery: rest * (1 - 0.15 * this.stage) };
-  }
-
-  private start(move: 'rise' | 'sink'): void {
-    this.doing = move;
+  protected override start(move: Move | 'rise'): void {
     this.calledUp = this.surfacing = false;
-    this.struck.clear();
-    this.enter('attack', MOVES[move].attack);
+    super.start(move);
   }
 
   override think(deltaMs: number): void {
@@ -100,12 +60,10 @@ export class Lake extends Foe {
     this.breakIce();
   }
 
-  protected override wantsToAttack({ distance }: Sight): boolean {
-    if (this.arena.now - this.moodStart < STRIDE_MS) return false;
-    const move = nextMove(this.last, distance, this.stage, this.rng);
-    this.doing = this.last = move;
+  protected choose({ distance }: Sight): Move {
+    const move = nextMove(this.last === 'sink' ? null : this.last, distance, this.stage, this.rng);
     this.cracksAgain = move === 'crack' && this.stage === 2;
-    return true;
+    return move;
   }
 
   protected override release(): void {
@@ -175,10 +133,7 @@ export class Lake extends Foe {
     const { hero } = arena;
     if (!this.calledUp && this.progress > 0.2) {
       this.calledUp = true;
-      for (let i = 0; i < 1 + this.stage; i++) {
-        const { x, y } = this.spotAwayFrom(hero);
-        arena.spawn('husk', x, y);
-      }
+      this.call('husk', 1 + this.stage);
       arena.sfx('dig');
     }
     if (!this.surfacing && this.moodEnd - arena.now < SURFACE.warnMs) {
@@ -187,26 +142,6 @@ export class Lake extends Foe {
       this.setPosition(x, y);
       arena.sfx('warn');
     }
-  }
-
-  private spotAwayFrom(hero: Actor): { x: number; y: number } {
-    const { pond, rng } = this;
-    let best = { x: pond.x + pond.w / 2, y: pond.y + pond.h / 2 };
-    for (let attempt = 0; attempt < 12; attempt++) {
-      const spot = { x: rng.int(pond.x + 14, pond.x + pond.w - 14), y: rng.int(pond.y + 14, pond.y + pond.h - 14) };
-      const away = (at: { x: number; y: number }) => Math.hypot(at.x - hero.x, at.y - hero.y);
-      if (away(spot) > 65) return spot;
-      if (away(spot) > away(best)) best = spot;
-    }
-    return best;
-  }
-
-  private within(x: number, y: number, edge: number): { x: number; y: number } {
-    const { pond } = this;
-    return {
-      x: Math.min(pond.x + pond.w - edge, Math.max(pond.x + edge, x)),
-      y: Math.min(pond.y + pond.h - edge, Math.max(pond.y + edge, y)),
-    };
   }
 
   /** Picks where the ice will go, one spot after another. The spots are only chosen as their turn comes. */
@@ -238,32 +173,13 @@ export class Lake extends Foe {
     }
   }
 
-  // --- Being hit ----------------------------------------------------------
-
-  override push(angle: number, speed: number): void {
-    super.push(angle, speed * 0.12);
-  }
-
-  override daze(ms: number): void {
-    if (this.under || this.arena.now < this.dazedAt + DAZE_EVERY_MS) return;
-    this.dazedAt = this.arena.now;
-    super.daze(ms);
-  }
-
-  override onHurt(): void {
-    const stage = stageOf(this.hp, this.maxHp);
-    if (stage <= this.stage) return;
-    this.stage = stage;
+  protected onStage(): void {
     this.cracksAgain = false;
     this.start('sink');
     this.arena.sfx('deep');
   }
 
   // --- How it looks -------------------------------------------------------
-
-  protected override hunt({ distance }: Sight): void {
-    if (distance > 30) this.go(this.wayToHero());
-  }
 
   protected warn(g: Phaser.GameObjects.Graphics, progress: number): void {
     if (this.doing === 'slap') warnCone(g, this, this.aim, SLAP.reach + 4, SLAP.arc, progress);
@@ -272,13 +188,7 @@ export class Lake extends Foe {
       const long = CRACK.length * Math.min(1, progress * 1.6);
       g.lineStyle(CRACK.width * 2, 0xf0b541, 0.1 + 0.2 * progress);
       for (const angle of crackAngles(this.aim, 6 + this.stage)) {
-        // Stops at the walls, where the ice does.
-        const end = this.within(this.x + Math.cos(angle) * long, this.y + Math.sin(angle) * long, 0);
-        const reach = Math.min(
-          long,
-          Math.abs(Math.cos(angle)) > 0.001 ? (end.x - this.x) / Math.cos(angle) : Infinity,
-          Math.abs(Math.sin(angle)) > 0.001 ? (end.y - this.y) / Math.sin(angle) : Infinity,
-        );
+        const reach = this.toWall(angle, long);
         g.lineBetween(this.x, this.y, this.x + Math.cos(angle) * reach, this.y + Math.sin(angle) * reach);
       }
     }
@@ -299,7 +209,7 @@ export class Lake extends Foe {
       g.lineStyle(2, ICE, 0.75 * left);
       g.strokeCircle(x, y, HOLE.radius);
     }
-    if (!this.awake || this.mood !== 'attack') return;
+    if (this.mood !== 'attack') return;
     if (this.doing === 'crack') this.drawSpikes(g);
     if (this.doing === 'pull') {
       warnCircle(g, this, BURST.radius, this.progress);
@@ -309,7 +219,7 @@ export class Lake extends Foe {
         g.strokeCircle(this.x, this.y, 14 + 70 * (1 - ((now / 900 + i / 4) % 1)));
       }
     }
-    if (this.under) {
+    if (this.hidden) {
       const left = this.moodEnd - now;
       const size = this.doing === 'rise' ? this.progress : 1;
       if (left < SURFACE.warnMs) warnCircle(g, this, SURFACE.radius, 1 - left / SURFACE.warnMs);
@@ -337,6 +247,6 @@ export class Lake extends Foe {
     super.pose(walking);
     // It leans rather than waddles.
     if (this.mood !== 'windup') this.angle = walking ? Math.sin(this.arena.now / 260) * 3 : 0;
-    this.setVisible(!this.under);
+    this.setVisible(this.exposed);
   }
 }

@@ -92,15 +92,12 @@ function addPillars(grid: Grid, room: Room, chance: number, rng: Rng): void {
   }
 }
 
-/** A boss needs at least this much floor, in tiles. */
-export const ARENA = { w: 12, h: 10 };
-
-/** With `arena` set, the room with the stairs is big, square and empty. */
-export function generateDungeon(rng: Rng, layout: Layout, arena = false): Dungeon {
+/** With `arena` set, the room with the stairs is at least that big, square and empty. */
+export function generateDungeon(rng: Rng, layout: Layout, arena: { w: number; h: number } | null = null): Dungeon {
   for (;;) {
-    const dungeon = tryDungeon(rng, layout, arena);
+    const dungeon = tryDungeon(rng, layout, arena !== null);
     const exit = dungeon.rooms[dungeon.exitRoom];
-    if (!arena || (exit.w >= ARENA.w && exit.h >= ARENA.h)) return dungeon;
+    if (!arena || (exit.w >= arena.w && exit.h >= arena.h)) return dungeon;
   }
 }
 

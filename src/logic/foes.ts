@@ -73,6 +73,23 @@ export const FOES = {
     name: 'Dragger', hp: 9, radius: 6, speed: 40, attackRange: 118, windup: 620, attack: 380, recovery: 1000, heavy: true, xp: 2,
     story: 'He is here to drag the lake for a girl who is still upstairs.', hint: 'The hook pulls you in. Roll away before the swing.',
   },
+  // One boss for each, at the stairs. How long their moves take is with the moves.
+  sexton: {
+    name: 'The Sexton', hp: 55, radius: 7, speed: 38, attackRange: 400, windup: 500, attack: 200, recovery: 1000, heavy: true, xp: 8, boss: true,
+    story: 'He counted the coffins tonight and one of them was light.', hint: 'Graves open in rows. Step out of the row, and hit him while he leans on the spade.',
+  },
+  organ: {
+    name: 'The Organ', hp: 80, radius: 13, speed: 0, attackRange: 400, windup: 500, attack: 200, recovery: 1000, heavy: true, xp: 12, boss: true,
+    story: 'It knows two hymns, one for each of you.', hint: 'It cannot move. Slip between the notes, and find the gap in the wave.',
+  },
+  paid: {
+    name: 'The Paid Man', hp: 90, radius: 5, speed: 66, attackRange: 400, windup: 500, attack: 200, recovery: 1000, heavy: true, xp: 16, boss: true,
+    story: 'You told him not to listen if you tried to talk him out of it.', hint: 'When there are several of him, stand between the lines. Then he has to stop for breath.',
+  },
+  forge: {
+    name: 'The Forge', hp: 125, radius: 11, speed: 28, attackRange: 400, windup: 500, attack: 200, recovery: 1000, heavy: true, xp: 20, boss: true,
+    story: 'It is still working on your order. You paid double.', hint: 'Make it charge into a wall, then hit it. Close in, you can outrun the flame.',
+  },
   lake: {
     name: 'The Lake', hp: 130, radius: 9, speed: 34, attackRange: 400, windup: 500, attack: 200, recovery: 1000, heavy: true, xp: 25, boss: true,
     story: 'It was promised a girl at nine, and it has come indoors to look for her.',
@@ -96,8 +113,14 @@ export const ROSTERS: Record<string, Partial<Record<FoeKind, number>>> = {
 /** More than this many of a kind in one room is a slog rather than a fight. */
 const ROOM_LIMIT: Partial<Record<FoeKind, number>> = { chorister: 1, pallbearer: 2, bellows: 2, dancer: 2, dragger: 2, hired: 2, gravedigger: 2 };
 
-/** Who waits at the stairs of a place, if anyone does. */
-export const BOSSES: Record<string, FoeKind | undefined> = { winter: 'lake' };
+/** Who holds the stairs of each place, and the least floor the fight needs, in tiles. */
+export const BOSSES: Record<string, { kind: FoeKind; room: { w: number; h: number } }> = {
+  crypt: { kind: 'sexton', room: { w: 11, h: 9 } },
+  chapel: { kind: 'organ', room: { w: 12, h: 10 } },
+  garden: { kind: 'paid', room: { w: 11, h: 9 } },
+  foundry: { kind: 'forge', room: { w: 13, h: 9 } },
+  winter: { kind: 'lake', room: { w: 12, h: 10 } },
+};
 
 /** Every time the days start over, a boss has this much more health. */
 export const bossHp = (kind: FoeKind, lap: number): number => Math.round(statsOf(kind).hp * (1 + 0.35 * lap));

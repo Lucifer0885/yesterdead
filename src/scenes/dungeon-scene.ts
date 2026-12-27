@@ -31,6 +31,7 @@ import { createTextures } from '../textures';
 import { type Theme, themeFor, THEMES } from '../themes';
 import { createPlace, TILE, Tiles } from '../tiles';
 import { type Host, Keepsakes } from './keepsakes';
+import { type ShardHost, Shards } from './shards';
 
 /** What carries over from one floor to the next. */
 interface Run {
@@ -81,6 +82,9 @@ interface Keepsake { keepsake: UpgradeId }
 const isNote = (item: Pickup['item']): item is Note => typeof item === 'object' && 'text' in item;
 const isKeep = (item: Pickup['item']): item is Keepsake => typeof item === 'object' && 'keepsake' in item;
 const isArms = (item: Pickup['item']): item is Arms => typeof item === 'object' && 'level' in item;
+
+/** Each piece of XP in a row sounds one note higher, in semitones. */
+const XP_NOTES = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24];
 
 const MAX_HP = 6;
 const HEART_CHANCE = 0.16;
@@ -174,6 +178,7 @@ export class DungeonScene extends Phaser.Scene implements Arena {
   /** Doorways that closed behind the hero, and the tiles they had. */
   private sealed: (Point & { tile: number })[] = [];
   private keepsakes!: Keepsakes;
+  private shards!: Shards;
   /** Waits for the next frame, because others in the room may be part of the same blow. */
   private bossBeaten = false;
   private ground!: Phaser.GameObjects.Graphics;
@@ -218,6 +223,7 @@ export class DungeonScene extends Phaser.Scene implements Arena {
     this.sealed = [];
     this.bossBeaten = false;
     this.keepsakes = new Keepsakes(this.keepsakeHost());
+    this.shards = new Shards(this.shardHost());
     this.ghosts = [];
     this.ghostRecord = this.backdrop ? null : graveyards[mode].ghostOn(floor);
     this.strangers = this.backdrop ? [] : takeGhosts(mode, floor).slice(0, floor < 3 ? 1 : 2);
@@ -404,6 +410,23 @@ export class DungeonScene extends Phaser.Scene implements Arena {
       hurt: (target, amount, angle, knockback, soft) => this.damage(target, this.hero, amount, angle, knockback, soft ? 'burn' : 'keepsake'),
       sfx: play,
       sparks: (x, y, count) => this.specks.explode(count, x, y),
+    };
+  }
+
+  private shardHost(): ShardHost {
+    const scene = this;
+    return {
+      get now() { return scene.now; },
+      get hero() { return scene.hero; },
+      get calm() { return calm.matches; },
+      image: (x, y, texture) => this.add.image(x, y, texture).setDepth(-2),
+      clear: (from, to) => lineOfSight(this.grid, TILE, from.x, from.y, to.x, to.y),
+      collect: (xp, streak) => {
+        play('xp', 2 ** (XP_NOTES[Math.min(streak, XP_NOTES.length - 1)] / 12));
+        this.specks.explode(2, this.hero.x, this.hero.y);
+        hud.gainXp();
+        this.earn(xp);
+      },
     };
   }
 
@@ -720,6 +743,7 @@ export class DungeonScene extends Phaser.Scene implements Arena {
     if (this.over) return;
     this.introduce();
     this.collectHearts();
+    this.shards.update(step);
     const near = [...this.foes, ...this.ghosts].some((foe) => foe.awake && Math.hypot(foe.x - this.hero.x, foe.y - this.hero.y) < BATTLE_RANGE);
     setMood(this.boss?.awake ? 2 : near ? 1 : 0);
 
@@ -1076,6 +1100,7 @@ export class DungeonScene extends Phaser.Scene implements Arena {
     const tile = ({ x, y }: { x: number; y: number }) => ({ x: Math.floor(x / TILE), y: Math.floor(y / TILE) });
     const seen = (at: { x: number; y: number }) => this.explored.has(tile(at).x, tile(at).y);
     return [
+      ...this.shards.places.filter(seen).map((at) => ({ ...tile(at), kind: 'xp' as const })),
       ...(seen(this.stairs) ? [{ ...tile(this.stairs), kind: this.boss ? 'locked' as const : 'stairs' as const }] : []),
       ...this.pickups.filter(({ image }) => seen(image)).map(({ image, item }) => ({ ...tile(image), kind: item === 'heart' ? 'heart' as const : 'item' as const })),
       ...this.ghosts.filter((ghost) => ghost.awake).map((ghost) => ({ ...tile(ghost), kind: ghost.owner ? 'stranger' as const : 'own' as const })),
@@ -1279,7 +1304,7 @@ export class DungeonScene extends Phaser.Scene implements Arena {
     this.run.kills++;
     this.keepsakes.killed(target);
     if (this.hero.has('harvest') && this.run.kills % HARVEST_KILLS === 0) this.hero.hp = Math.min(this.hero.maxHp, this.hero.hp + 1);
-    this.earn(xp);
+    this.shards.drop(xp, target);
     if (target instanceof Ghost) this.layGhostToRest(target);
     else if (target !== this.boss && Math.random() < HEART_CHANCE) this.drop('heart', target);
     target.destroy();
@@ -1295,13 +1320,13 @@ export class DungeonScene extends Phaser.Scene implements Arena {
     const xp = own ? (this.ghostRecord?.xp ?? 0) : 0;
     if (own) {
       graveyards[this.run.mode].putToRest(this.run.floor);
-      this.earn(xp);
+      if (xp > 0) this.shards.drop(xp, ghost);
     }
     const arms = own ? { id: ghost.arms.id, level: Math.min(MAX_LEVEL, ghost.arms.level + 1) } : ghost.arms;
     this.drop(arms, ghost);
     this.hero.hp = own ? this.hero.maxHp : Math.min(this.hero.maxHp, this.hero.hp + 2);
     play('pickup');
-    this.announce(`${ghost.displayName} is at rest. It left a ${armsName(arms).toLowerCase()}.${xp > 0 ? ` You have your ${xp} XP back.` : ''}`);
+    this.announce(`${ghost.displayName} is at rest. It left a ${armsName(arms).toLowerCase()}.${xp > 0 ? ` It dropped your ${xp} XP.` : ''}`);
   }
 
   /** Decides what this death leaves behind, and says so. */
@@ -1309,9 +1334,9 @@ export class DungeonScene extends Phaser.Scene implements Arena {
     const { floor, kills, habits, upgrades, growth } = this.run;
     const graveyard = graveyards[this.run.mode];
     const held = graveyard.ghostOn(floor);
-    // In Story the ghost takes the XP towards the next level, on top of what an earlier one there still held.
+    // In Story the ghost takes the XP towards the next level and what was left on the floor, on top of what an earlier one there still held.
     const taken = this.isStory ? growth.xp : 0;
-    const xp = taken + (held?.xp ?? 0);
+    const xp = taken + (this.isStory ? this.shards.left : 0) + (held?.xp ?? 0);
     const giveXp = () => {
       this.run.growth = { ...growth, xp: growth.xp - taken };
       this.keepProgress();
@@ -1321,7 +1346,7 @@ export class DungeonScene extends Phaser.Scene implements Arena {
         graveyard.bury(floor, { ...held, xp });
         giveXp();
       }
-      return xp > 0 ? `It is still down there, holding ${xp} XP of yours.` : 'It is still down there.';
+      return held && xp > 0 ? `It is still down there, holding ${xp} XP of yours.` : 'It is still down there.';
     }
     if (kills < KILLS_FOR_GHOST) return `Get at least ${KILLS_FOR_GHOST} kills to leave a ghost.`;
     const { arms } = this.hero;

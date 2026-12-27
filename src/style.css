@@ -5,6 +5,7 @@
   --brass: #f0b541;
   --stone: #9c8ea8;
   --ghost: #9fe0dc;
+  --soul: #5fd6cf;
   --stranger: #d3a6ea;
   --boss: #f0b541;
 }
@@ -142,7 +143,7 @@ body:has(#panel:not([hidden])) :is(#messages, #prompt) { visibility: hidden; }
 
 #level { margin-top: 6px; color: var(--stone); }
 #xp-bar { width: 171px; height: 7px; margin-top: 2px; background: #3a2f48; }
-#xp { height: 100%; background: var(--brass); transition: width 150ms; }
+#xp { height: 100%; background: var(--soul); transition: width 150ms; }
 #known { margin-top: 8px; color: var(--stone); }
 #picks { margin-top: 8px; color: var(--brass); font-size: 22px; animation: beckon 1.4s ease-in-out infinite; }
 @keyframes beckon { 50% { opacity: 0.55; } }

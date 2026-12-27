@@ -39,6 +39,8 @@ const PALETTE: Record<string, string> = {
   I: '#5f7fae',
   j: '#1b3350', // lake water
   J: '#081120',
+  a: '#e4fffb', // XP
+  B: '#5fd6cf',
   u: '#4f7fb5', // Wren's coat
   U: '#35557f',
 };
@@ -105,6 +107,8 @@ const SPRITES: Record<string, string[]> = {
   wind: ['bb....', '..bb..', '...bb.', '...bbb', '...bbb', '...bb.', '..bb..', 'bb....'],
   spit: ['.yyy.', 'ywwwy', 'ywwwy', 'ywwwy', '.yyy.'],
   note: ['wwwwww..', 'wwwwwww.', 'wSSSSwww', 'wwwwwwww', 'wSSSSSSw', 'wwwwwwww', 'wSSSSSww', 'wwwwwwww', 'wwwwwwww'],
+  shard: ['..k..', '.kak.', 'kaaBk', 'kaBBk', '.kBk.', '..k..'],
+  'shard-big': ['...k...', '..kak..', '.kaaak.', 'kaaaBBk', 'kaaBBBk', '.kaBBk.', '..kBk..', '...k...'],
   heart: ['.hh.hh.', 'hbhhhhh', 'hhhhhhh', '.hhhhh.', '..hhh..', '...h...'],
 };
 

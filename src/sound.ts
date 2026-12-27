@@ -58,12 +58,12 @@ export function setVolume(channel: Channel, value: number): void {
   applyVolumes();
 }
 
-export function play(name: SoundName): void {
+export function play(name: SoundName, tune = 1): void {
   if (!mixer || audio?.state !== 'running' || muted) return;
   const now = mixer.context.currentTime;
   if (now - (lastPlayed.get(name) ?? -1) < TOGETHER) return;
   lastPlayed.set(name, now);
-  playEffect(mixer, name);
+  playEffect(mixer, name, now, tune);
 }
 
 /** Sets the echo of a place, and its music. The title screen has a place behind it, but a tune of its own. */

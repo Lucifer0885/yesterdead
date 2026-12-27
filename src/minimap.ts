@@ -2,14 +2,14 @@ import type { Grid, Point } from './logic/grid';
 import type { Theme } from './themes';
 
 export interface Mark extends Point {
-  kind: 'hero' | 'stairs' | 'locked' | 'item' | 'heart' | 'own' | 'stranger';
+  kind: 'hero' | 'stairs' | 'locked' | 'item' | 'heart' | 'xp' | 'own' | 'stranger';
 }
 
 /** Canvas pixels per tile. */
 const SCALE = 3;
 
 const COLOURS: Record<Mark['kind'], string> = {
-  hero: '#ffffff', stairs: '#f0b541', locked: '#f0b541', item: '#a6e06c', heart: '#ff6a52', own: '#9fe0dc', stranger: '#d3a6ea',
+  hero: '#ffffff', stairs: '#f0b541', locked: '#f0b541', item: '#a6e06c', heart: '#ff6a52', xp: '#5fd6cf', own: '#9fe0dc', stranger: '#d3a6ea',
 };
 
 const canvas = document.getElementById('map') as HTMLCanvasElement;
@@ -30,6 +30,12 @@ function drawMark({ x, y, kind }: Mark): void {
     context.fillStyle = colour;
     context.fillRect(left + inset, top + inset, size - inset * 2, size - inset * 2);
   };
+  // A single tile, because there can be a pile of it.
+  if (kind === 'xp') {
+    block(2, '#0e0918');
+    block(3, COLOURS.xp);
+    return;
+  }
   // A dark rim keeps them apart from pale floors and from each other.
   block(kind === 'item' || kind === 'heart' ? 1 : 0, '#0e0918');
   block(kind === 'item' || kind === 'heart' ? 2 : 1, COLOURS[kind]);

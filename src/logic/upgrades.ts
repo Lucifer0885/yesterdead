@@ -123,6 +123,15 @@ export interface Growth {
   picks: number;
 }
 
+/** Enough pieces to feel like a pile, few enough to pick up in one pass. */
+const MAX_PIECES = 14;
+
+/** XP as the pieces an enemy drops. They always add up to all of it. */
+export function splitXp(xp: number): number[] {
+  const count = Math.min(MAX_PIECES, xp);
+  return Array.from({ length: count }, (_, i) => Math.floor(xp / count) + (i < xp % count ? 1 : 0));
+}
+
 export const xpFor = (level: number): number => 4 + level * 3;
 
 export function gain(growth: Growth, amount: number): Growth {

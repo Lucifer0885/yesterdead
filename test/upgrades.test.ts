@@ -1,9 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { WEAPON_IDS } from '../src/entities/weapons';
 import { Rng } from '../src/logic/rng';
-import { fits, gain, ghostKnows, isKeepsake, isUpgrades, listUpgrades, offer, UPGRADES, type UpgradeId, xpFor } from '../src/logic/upgrades';
+import { fits, gain, ghostKnows, isKeepsake, isUpgrades, listUpgrades, offer, splitXp, UPGRADES, type UpgradeId, xpFor } from '../src/logic/upgrades';
 
 describe('experience', () => {
+  it('drops in whole pieces that add up', () => {
+    for (let xp = 0; xp <= 200; xp++) {
+      const pieces = splitXp(xp);
+      expect(pieces.reduce((a, b) => a + b, 0)).toBe(xp);
+      expect(pieces.length).toBeLessThanOrEqual(14);
+      expect(pieces.every((piece) => piece >= 1)).toBe(true);
+    }
+  });
+
   it('gives a pick per level and keeps what is left over', () => {
     const start = { level: 1, xp: 0, picks: 0 };
     expect(gain(start, xpFor(1) - 1)).toEqual({ level: 1, xp: xpFor(1) - 1, picks: 0 });

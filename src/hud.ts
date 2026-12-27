@@ -136,6 +136,13 @@ export const hud = {
     line.animate([{ opacity: 0 }, { opacity: 1, offset: 0.08 }, { opacity: 1, offset: 0.85 }, { opacity: 0 }], 5000);
   },
 
+  /** XP was picked up. */
+  gainXp(): void {
+    const bar = element('xp');
+    bar.getAnimations().filter((animation) => animation.id === 'gain').forEach((animation) => animation.cancel());
+    bar.animate([{ backgroundColor: '#ffffff' }, { backgroundColor: 'var(--soul)' }], { duration: 260, id: 'gain' });
+  },
+
   /** Space was pressed too early. */
   denyRoll(): void {
     element('roll').animate([0, -4, 4, -3, 0].map((x) => ({ transform: `translateX(${x}px)` })), 180);

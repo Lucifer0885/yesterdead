@@ -108,6 +108,7 @@ const EFFECTS = {
   stepSnow: { level: 1.1, layers: [{ noise: 'bandpass', hz: [2100, 1100], q: 0.9, attack: 0.018, fade: 0.075, gain: 0.13 }], room: 0.05, vary: 0.25 },
   // Finding things
   pickup: { level: 1.6, layers: [...metal(660, 0.2, 0.13), ...metal(990, 0.32, 0.13, 0.07)], room: 0.2, vary: 0.02 },
+  xp: { level: 1.3, layers: [{ wave: 'triangle', hz: 587.3, attack: 0.004, fade: 0.13, gain: 0.13 }, { wave: 'sine', hz: 1174.7, attack: 0.004, fade: 0.2, gain: 0.08 }, click(4200, 0.08)], room: 0.18, vary: 0 },
   ready: { level: 1.25, layers: [{ wave: 'sine', hz: 740, fade: 0.14, gain: 0.12 }, { wave: 'sine', hz: 1108, fade: 0.26, gain: 0.12, at: 0.06 }], room: 0.25, vary: 0 },
   level: {
     layers: [[293.7, 0], [440, 0.09], [587.3, 0.18], [880, 0.27]].flatMap(([hz, at]): Tone[] => [
@@ -184,10 +185,10 @@ export const SOUND_NAMES = Object.keys(EFFECTS) as SoundName[];
 
 const SILENT = 0.0001;
 
-/** Plays one effect at a time of the mixer's clock. */
-export function playEffect({ context, effects, effectsRoom }: Mixer, name: SoundName, start = context.currentTime): void {
+/** Plays one effect at a time of the mixer's clock. `tune` multiplies its pitch. */
+export function playEffect({ context, effects, effectsRoom }: Mixer, name: SoundName, start = context.currentTime, tune = 1): void {
   const { layers, level = 1, room = 0, vary = 0.06 }: Sound = EFFECTS[name];
-  const pitch = 1 + (Math.random() * 2 - 1) * vary;
+  const pitch = tune * (1 + (Math.random() * 2 - 1) * vary);
   const out = context.createGain();
   out.gain.value = level;
   out.connect(effects);

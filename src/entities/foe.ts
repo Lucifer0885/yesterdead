@@ -1,5 +1,5 @@
 import type * as Phaser from 'phaser';
-import { type FoeKind, type FoeStats, statsOf } from '../logic/foes';
+import { type FoeKind, type FoeStats, statsOn } from '../logic/foes';
 import { angleBetween } from '../logic/hit';
 import { Actor, type Arena } from './actor';
 
@@ -38,7 +38,7 @@ export abstract class Foe extends Actor {
   private vy = 0;
 
   constructor(arena: Stage, x: number, y: number, readonly kind: FoeKind, texture: string = kind) {
-    const stats = statsOf(kind);
+    const stats = statsOn(kind, arena.floor);
     super(arena, x, y, texture, 'foe', stats.name, stats.hp, stats.radius);
     this.stats = stats;
   }

@@ -55,6 +55,8 @@ async function call<T>(path: string, body?: unknown): Promise<T | null> {
       method: body ? 'POST' : 'GET',
       headers: { 'x-player': player, ...(body ? { 'content-type': 'application/json' } : {}) },
       body: body ? JSON.stringify(body) : undefined,
+      // A run is still sent when the page is closing.
+      keepalive: body !== undefined,
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     return response.ok ? ((await response.json()) as T) : null;

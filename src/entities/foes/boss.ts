@@ -1,6 +1,6 @@
 /** What every boss shares. Each one holds the stairs of its place until it is beaten. */
 import type * as Phaser from 'phaser';
-import type { FoeKind } from '../../logic/foes';
+import { type FoeKind, lapOf } from '../../logic/foes';
 import { stageOf } from '../../logic/lake';
 import { Rng } from '../../logic/rng';
 import { Foe, type Sight, type Stage, warnCircle } from '../foe';
@@ -18,9 +18,16 @@ interface Drop { x: number; y: number; radius: number; warnAt: number; landAt: n
 const STRIDE_MS = 550;
 /** A stunning blow only works this often, or it would never get to move. */
 const DAZE_EVERY_MS = 6000;
+/** From this lap on it sometimes goes from one move straight into the next. */
+const COMBO = { lap: 3, chance: 0.35, restMs: 150 };
 
 export abstract class Boss<M extends string = string> extends Foe {
   protected abstract readonly moves: Record<M | 'rise', Timing>;
+  /** Moves it only knows from the second and the third meeting on. */
+  protected abstract readonly learned: readonly [M, M];
+  private readonly lap: number;
+  private readonly shown = new Set<M>();
+  private combo = false;
   protected readonly rng = new Rng(Math.floor(Math.random() * 2 ** 32));
   protected pond: Pond = { x: 0, y: 0, w: 0, h: 0 };
   protected doing: M | 'rise' = 'rise';
@@ -32,6 +39,7 @@ export abstract class Boss<M extends string = string> extends Foe {
 
   constructor(arena: Stage, x: number, y: number, kind: FoeKind, texture?: string) {
     super(arena, x, y, kind, texture);
+    this.lap = lapOf(arena.floor);
     this.setImmovable(true);
   }
 
@@ -64,24 +72,31 @@ export abstract class Boss<M extends string = string> extends Foe {
   protected override get times() {
     const { windup, attack, rest } = this.moves[this.doing];
     // Each stage leaves less time to rest, but always some.
-    return { windup, attack, recovery: rest * (1 - 0.15 * this.stage) };
+    const recovery = this.combo ? COMBO.restMs : rest * (1 - 0.15 * this.stage) * Math.max(0.55, 1 - 0.12 * this.lap);
+    return { windup: windup * Math.max(0.8, 1 - 0.07 * this.lap), attack, recovery };
   }
 
   /** Goes straight into a move, without a warning of its own. */
   protected start(move: M | 'rise'): void {
     this.doing = move;
+    this.combo = false;
     this.struck.clear();
     this.enter('attack', this.times.attack);
   }
 
-  /** One of these, but never the last move again. */
+  /** One of these or of what it has learned since, but never the last move again. What is new comes first. */
   protected fresh(moves: M[]): M {
-    return this.rng.pick(moves.filter((move) => move !== this.last));
+    const learned = this.learned.slice(0, this.lap);
+    const unseen = learned.find((move) => !this.shown.has(move));
+    if (unseen === undefined) return this.rng.pick([...moves, ...learned].filter((move) => move !== this.last));
+    this.shown.add(unseen);
+    return unseen;
   }
 
   protected override wantsToAttack(sight: Sight): boolean {
-    if (this.arena.now - this.moodStart < STRIDE_MS) return false;
+    if (this.arena.now - this.moodStart < (this.combo ? COMBO.restMs : STRIDE_MS)) return false;
     this.doing = this.last = this.choose(sight);
+    this.combo = !this.combo && this.lap >= COMBO.lap && this.rng.chance(COMBO.chance);
     return true;
   }
 
@@ -115,15 +130,16 @@ export abstract class Boss<M extends string = string> extends Foe {
     }
   }
 
-  /** Sends for help, away from the hero. */
+  /** Sends for help, away from the hero. More of it each lap, though one singer is always enough. */
   protected call(kind: FoeKind, count: number): void {
-    for (let i = 0; i < count; i++) {
+    const more = kind === 'chorister' ? 0 : Math.min(2, this.lap);
+    for (let i = 0; i < count + more; i++) {
       const { x, y } = this.spotAwayFrom(this.arena.hero);
       this.arena.spawn(kind, x, y);
     }
   }
 
-  private spotAwayFrom(hero: { x: number; y: number }): { x: number; y: number } {
+  protected spotAwayFrom(hero: { x: number; y: number }): { x: number; y: number } {
     const { pond, rng } = this;
     let best = { x: pond.x + pond.w / 2, y: pond.y + pond.h / 2 };
     const away = (at: { x: number; y: number }) => Math.hypot(at.x - hero.x, at.y - hero.y);

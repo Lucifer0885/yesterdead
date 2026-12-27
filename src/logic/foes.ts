@@ -80,19 +80,19 @@ export const FOES = {
     story: 'He counted the coffins tonight and one of them was light.', hint: 'Graves open in rows. Step out of the row, and hit him while he leans on the spade.',
   },
   organ: {
-    name: 'The Organ', hp: 80, radius: 13, speed: 0, attackRange: 400, windup: 500, attack: 200, recovery: 1000, heavy: true, xp: 12, boss: true,
+    name: 'The Organ', hp: 90, radius: 13, speed: 0, attackRange: 400, windup: 500, attack: 200, recovery: 1000, heavy: true, xp: 12, boss: true,
     story: 'It knows two hymns, one for each of you.', hint: 'It cannot move. Slip between the notes, and find the gap in the wave.',
   },
   paid: {
-    name: 'The Paid Man', hp: 90, radius: 5, speed: 66, attackRange: 400, windup: 500, attack: 200, recovery: 1000, heavy: true, xp: 16, boss: true,
+    name: 'The Paid Man', hp: 115, radius: 5, speed: 66, attackRange: 400, windup: 500, attack: 200, recovery: 1000, heavy: true, xp: 16, boss: true,
     story: 'You told him not to listen if you tried to talk him out of it.', hint: 'When there are several of him, stand between the lines. Then he has to stop for breath.',
   },
   forge: {
-    name: 'The Forge', hp: 125, radius: 11, speed: 28, attackRange: 400, windup: 500, attack: 200, recovery: 1000, heavy: true, xp: 20, boss: true,
+    name: 'The Forge', hp: 150, radius: 11, speed: 28, attackRange: 400, windup: 500, attack: 200, recovery: 1000, heavy: true, xp: 20, boss: true,
     story: 'It is still working on your order. You paid double.', hint: 'Make it charge into a wall, then hit it. Close in, you can outrun the flame.',
   },
   lake: {
-    name: 'The Lake', hp: 130, radius: 9, speed: 34, attackRange: 400, windup: 500, attack: 200, recovery: 1000, heavy: true, xp: 25, boss: true,
+    name: 'The Lake', hp: 180, radius: 9, speed: 34, attackRange: 400, windup: 500, attack: 200, recovery: 1000, heavy: true, xp: 25, boss: true,
     story: 'It was promised a girl at nine, and it has come indoors to look for her.',
     hint: 'The ice breaks where you stand, so keep moving. Hit it while it rests.',
   },
@@ -123,8 +123,37 @@ export const BOSSES: Record<string, { kind: FoeKind; room: { w: number; h: numbe
   winter: { kind: 'lake', room: { w: 12, h: 10 }, leaves: 'coat' },
 };
 
-/** Every time the days start over, a boss has this much more health. */
-export const bossHp = (kind: FoeKind, lap: number): number => Math.round(statsOf(kind).hp * (1 + 0.35 * lap));
+// --- The days start over --------------------------------------------------
+
+/** How many times the days have started over: 0 on the first five floors, 1 on the next five. */
+export const lapOf = (floor: number): number => Math.floor((floor - 1) / Object.keys(BOSSES).length);
+
+/** From this lap on, every blow from an enemy takes one heart more. */
+export const HEAVY_LAP = 2;
+
+/** After the first lap a boss goes by how deep it is, or the first one back would be weaker than the last one was. */
+const BOSS_DEPTH = { from: 180, each: 45 };
+
+/** What a kind is like on this floor. */
+export function statsOn(kind: FoeKind, floor: number): FoeStats {
+  const stats = statsOf(kind);
+  const lap = lapOf(floor);
+  if (stats.boss) return lap === 0 ? stats : { ...stats, hp: BOSS_DEPTH.from + BOSS_DEPTH.each * (floor - Object.keys(BOSSES).length) };
+  return {
+    ...stats,
+    hp: Math.round(stats.hp * (1 + 0.1 * (floor - 1) + 0.7 * lap)),
+    speed: stats.speed * Math.min(1.25, 1 + 0.08 * lap),
+    windup: stats.windup * Math.max(0.7, 1 - 0.1 * lap),
+    recovery: stats.recovery * Math.max(0.5, 1 - 0.2 * lap),
+  };
+}
+
+/** How many wait in a room of this many tiles. */
+export function crowd(floor: number, tiles: number, rng: Pick<Rng, 'int'>): number {
+  const lap = lapOf(floor);
+  const most = Math.min(12, 7 + 2 * lap, Math.max(3, Math.floor(tiles / 7)));
+  return Math.min(most, rng.int(2, 3) + Math.floor(floor / 2) + lap);
+}
 
 export function fillRoom(place: string, count: number, rng: Pick<Rng, 'pick'>): FoeKind[] {
   const roster = ROSTERS[place];

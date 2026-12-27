@@ -18,7 +18,7 @@ interface Upgrade {
   storyMax?: number;
   /** Ghosts use it too. The others would hurt without a warning, or mean nothing to a ghost. */
   ghost?: true;
-  /** Left behind by a boss, and never on offer. */
+  /** Left behind by a boss each time it is beaten, and never on offer. */
   keepsake?: true;
 }
 
@@ -139,11 +139,36 @@ export const UPGRADES = {
       'All your attacks do 75% more damage in total.',
     ],
   },
-  pencil: { name: 'The Sexton\'s pencil', text: 'A gravestone comes up where each enemy falls, and hurts the others beside it.', keepsake: true },
-  hymn: { name: 'The second hymn', text: 'It shields you from one hit, then takes 30 seconds to come back. A pale ring shows it is ready.', keepsake: true },
-  shadow: { name: 'The other half', text: 'When you roll, your shadow stays behind and strikes whoever is near it. It needs 2 seconds between strikes.', keepsake: true },
-  coal: { name: 'A live coal', text: 'Every fourth hit you land sets the enemy on fire.', keepsake: true },
-  coat: { name: 'Wren\'s coat', text: 'Once on each floor, a hit that would have killed you leaves you one heart and freezes everything near you.', keepsake: true },
+  pencil: { name: 'The Sexton\'s pencil', text: 'A gravestone comes up where each enemy falls, and hurts the others beside it.', keepsake: true,
+    more: [
+      'A gravestone comes up where each enemy falls, and hurts the others around it twice as much.',
+      'A gravestone comes up where each enemy falls, and hurts everything around it three times as much.',
+    ],
+  },
+  hymn: { name: 'The second hymn', text: 'It shields you from one hit, then takes 30 seconds to come back. A pale ring shows it is ready.', keepsake: true,
+    more: [
+      'It shields you from one hit, then takes 20 seconds to come back. A pale ring shows it is ready.',
+      'It shields you from one hit, then takes 12 seconds to come back. A pale ring shows it is ready.',
+    ],
+  },
+  shadow: { name: 'The other half', text: 'When you roll, your shadow stays behind and strikes whoever is near it. It needs 2 seconds between strikes.', keepsake: true,
+    more: [
+      'When you roll, your shadow stays behind and strikes twice as hard. It needs 1.5 seconds between strikes.',
+      'When you roll, your shadow stays behind and strikes three times as hard. It needs 1 second between strikes.',
+    ],
+  },
+  coal: { name: 'A live coal', text: 'Every fourth hit you land sets the enemy on fire.', keepsake: true,
+    more: [
+      'Every third hit you land sets the enemy on fire, and it burns twice as hot.',
+      'Every second hit you land sets the enemy on fire, and it burns three times as hot.',
+    ],
+  },
+  coat: { name: 'Wren\'s coat', text: 'Once on each floor, a hit that would have killed you leaves you one heart and freezes everything near you.', keepsake: true,
+    more: [
+      'Once on each floor, a hit that would have killed you leaves you three hearts and freezes everything near you.',
+      'Once on each floor, a hit that would have killed you leaves you five hearts and freezes everything near you.',
+    ],
+  },
 } satisfies Record<string, Upgrade>;
 
 /** How strong each upgrade is at levels 1, 2 and 3. */
@@ -175,6 +200,14 @@ export const GROWTH = {
   tumble: [3, 4.5, 6],
   /** One kill in this many. */
   harvest: [10, 8, 6],
+  pencil: [{ radius: 27, damage: 2 }, { radius: 34, damage: 4 }, { radius: 41, damage: 6 }],
+  /** Milliseconds until it is back. */
+  hymn: [30_000, 20_000, 12_000],
+  shadow: [{ everyMs: 2000, damage: 2 }, { everyMs: 1500, damage: 4 }, { everyMs: 1000, damage: 6 }],
+  /** One hit in this many, and the damage of each of the three burns. */
+  coal: [{ hits: 4, damage: 1 }, { hits: 3, damage: 2 }, { hits: 2, damage: 3 }],
+  /** Hearts it leaves. */
+  coat: [1, 3, 5],
   spite: [{ radius: 48, damage: 3 }, { radius: 48, damage: 4.5 }, { radius: 68, damage: 6 }],
 } as const satisfies Partial<Record<UpgradeId, readonly unknown[]>>;
 export type Growing = keyof typeof GROWTH;

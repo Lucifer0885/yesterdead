@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { centre, doorways, generateDungeon } from '../src/logic/dungeon';
-import { bossHp, BOSSES, ROSTERS, statsOf } from '../src/logic/foes';
+import { BOSSES, crowd, FOE_KINDS, HEAVY_LAP, lapOf, ROSTERS, statsOf, statsOn } from '../src/logic/foes';
 import { distanceField } from '../src/logic/grid';
 import { crackAngles, type LakeMove, nextMove, onCrack, stageOf } from '../src/logic/lake';
 import { Rng } from '../src/logic/rng';
@@ -19,8 +19,25 @@ describe('bosses', () => {
       expect(statsOf(kind).boss && statsOf(kind).story && statsOf(kind).hint, kind).toBeTruthy();
       expect(FOE_SPRITES[kind], kind).toBeDefined();
       expect(bossWordsFor(id).shut, id).not.toBe('');
-      expect(bossHp(kind, 1)).toBeGreaterThan(bossHp(kind, 0));
     }
+  });
+
+  it('gets harder all the way down, and more so each time the days start over', () => {
+    expect([1, 5, 6, 10, 11].map(lapOf)).toEqual([0, 0, 1, 1, HEAVY_LAP]);
+    const boss = (floor: number) => statsOn(BOSSES[THEMES[(floor - 1) % THEMES.length].id].kind, floor).hp;
+    for (let floor = 2; floor <= 25; floor++) expect(boss(floor), `floor ${floor}`).toBeGreaterThan(boss(floor - 1));
+    for (const kind of FOE_KINDS.filter((other) => !statsOf(other).boss)) {
+      expect(statsOn(kind, 1)).toEqual(statsOf(kind));
+      const [first, second] = [statsOn(kind, 5), statsOn(kind, 6)];
+      expect(second.hp, kind).toBeGreaterThan(first.hp);
+      expect(second.speed, kind).toBeGreaterThan(first.speed);
+      // Still long enough to react to.
+      expect(statsOn(kind, 99).windup, kind).toBeGreaterThanOrEqual(250);
+    }
+    const low = { int: (from: number) => from };
+    expect(crowd(6, 100, low)).toBeGreaterThan(crowd(5, 100, low) + 1);
+    expect(crowd(99, 100, low)).toBe(12);
+    expect(crowd(99, 30, low)).toBe(4);
   });
 
   it('each leave a keepsake of their own, with a picture and a line about it', () => {

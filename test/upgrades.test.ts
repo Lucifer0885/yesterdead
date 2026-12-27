@@ -45,11 +45,8 @@ describe('offers', () => {
 });
 
 describe('levels', () => {
-  it('are there for everything on offer, and never for keepsakes', () => {
-    for (const id of UPGRADE_IDS) {
-      if (isKeepsake(id)) expect(mostOf(id, 'grave'), id).toBe(1);
-      else expect(mostOf(id, 'grave'), id).toBeGreaterThanOrEqual(3);
-    }
+  it('are there for everything, keepsakes too', () => {
+    for (const id of UPGRADE_IDS) expect(mostOf(id, 'grave'), id).toBeGreaterThanOrEqual(3);
     for (const [id, levels] of Object.entries(GROWTH)) {
       expect(levels.length, id).toBe(mostOf(id as UpgradeId, 'story'));
       expect(new Set(levels.map((level) => JSON.stringify(level))).size, id).toBe(levels.length);
@@ -88,7 +85,7 @@ describe('ghosts and saves', () => {
 
   it('refuses unknown, repeated or endless lists', () => {
     expect(isUpgrades(['heart', 'heart', 'whirl'])).toBe(true);
-    for (const bad of [null, {}, ['laser'], Array(4).fill('whirl'), ['coat', 'coat'], Array(6).fill('edge'), [['whirl']]]) expect(isUpgrades(bad)).toBe(false);
+    for (const bad of [null, {}, ['laser'], Array(4).fill('whirl'), Array(4).fill('coat'), Array(6).fill('edge'), [['whirl']]]) expect(isUpgrades(bad)).toBe(false);
   });
 
   it('shows levels in the list', () => {

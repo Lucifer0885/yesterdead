@@ -2,12 +2,12 @@
 import type * as Phaser from 'phaser';
 import type { FoeKind } from '../../logic/foes';
 import { crackAngles, type LakeMove, nextMove, onCrack } from '../../logic/lake';
-import { type Sight, type Stage, warnCircle, warnCone } from '../foe';
+import { type Sight, type Stage, WARNING, warnCircle, warnCone } from '../foe';
 import { Boss, type Timing } from './boss';
 
 interface Hole { x: number; y: number; warnAt: number; openAt: number; until: number; open: boolean }
 
-type Move = LakeMove | 'sink';
+type Move = LakeMove | 'sink' | 'freeze' | 'shatter';
 
 const MOVES: Record<Move | 'rise', Timing> = {
   rise: { windup: 0, attack: 1300, rest: 700 },
@@ -15,12 +15,18 @@ const MOVES: Record<Move | 'rise', Timing> = {
   slap: { windup: 480, attack: 170, rest: 800 },
   break: { windup: 450, attack: 120, rest: 1200 },
   crack: { windup: 850, attack: 260, rest: 1000 },
+  freeze: { windup: 1600, attack: 300, rest: 1300 },
+  shatter: { windup: 800, attack: 240, rest: 1600 },
   pull: { windup: 500, attack: 1700, rest: 1600 },
 };
 
 const SLAP = { reach: 44, arc: 2.3 };
 const HOLE = { radius: 17, warnMs: 800, apartMs: 380, lastsMs: 4500 };
 const CRACK = { length: 240, width: 9 };
+/** The whole floor freezes at once, except for a few places. */
+const THAW = { radius: 24, near: 62 };
+/** Cracks three times in a row, with holes opening in between. */
+const SHATTER = { again: 2, windupMs: 560, holes: 2 };
 /** Slower than walking, so it can be walked out of, but not while fighting. */
 const PULL_SPEED = 58;
 const BURST = { radius: 46, damage: 2 };
@@ -34,6 +40,10 @@ const ICE = 0xdbe9f5;
 export class Lake extends Boss<Move> {
   protected readonly moves = MOVES;
   protected override readonly commitMs = 260;
+  protected readonly learned = ['freeze', 'shatter'] as const;
+  /** Where the floor stays warm. */
+  private thaws: { x: number; y: number }[] = [];
+  private shatters = 0;
   private holes: Hole[] = [];
   private cracks: number[] = [];
   /** At its angriest it cracks the ice a second time, between the first lines. */
@@ -61,12 +71,30 @@ export class Lake extends Boss<Move> {
   }
 
   protected choose({ distance }: Sight): Move {
-    const move = nextMove(this.last === 'sink' ? null : this.last, distance, this.stage, this.rng);
+    const { last } = this;
+    const known = last === 'sink' || last === 'freeze' || last === 'shatter' ? null : last;
+    const near = nextMove(known, distance, this.stage, this.rng) === 'slap';
+    const move = near ? 'slap' : this.fresh(this.stage > 0 ? ['break', 'crack', 'pull'] : ['break', 'crack']);
+    this.shatters = move === 'shatter' ? SHATTER.again : 0;
+    if (move === 'freeze') this.leaveWarm();
     this.cracksAgain = move === 'crack' && this.stage === 2;
     return move;
   }
 
-  protected override release(): void {
+  /** One place the hero can walk to in time, and one anywhere. */
+  private leaveWarm(): void {
+    const { hero } = this.arena;
+    const angle = this.rng.int(0, 628) / 100;
+    const near = this.within(hero.x + Math.cos(angle) * THAW.near, hero.y + Math.sin(angle) * THAW.near, THAW.radius);
+    this.thaws = [near, this.within(...this.anywhere, THAW.radius)];
+  }
+
+  private get anywhere(): [x: number, y: number] {
+    const { x, y } = this.spotAwayFrom(this.arena.hero);
+    return [x, y];
+  }
+
+  protected override release(sight: Sight): void {
     const { arena } = this;
     arena.threatened(this);
     switch (this.doing) {
@@ -76,15 +104,30 @@ export class Lake extends Boss<Move> {
       case 'break':
         this.weaken(3 + this.stage);
         break;
-      case 'crack':
-        this.cracks = crackAngles(this.aim, 6 + this.stage);
+      case 'freeze':
         arena.sfx('crack');
-        arena.shake(0.006);
+        arena.shake(0.01);
+        if (!this.thaws.some(({ x, y }) => Math.hypot(arena.hero.x - x, arena.hero.y - y) < THAW.radius)) {
+          arena.strike(this, 1, sight.toHero, 60);
+        }
+        break;
+      case 'shatter':
+        if (this.shatters === SHATTER.again) this.weaken(SHATTER.holes + this.stage);
+        this.crackOpen();
+        break;
+      case 'crack':
+        this.crackOpen();
         break;
       case 'pull':
         arena.sfx('wail');
         break;
     }
+  }
+
+  private crackOpen(): void {
+    this.cracks = crackAngles(this.aim, 6 + this.stage);
+    this.arena.sfx('crack');
+    this.arena.shake(0.006);
   }
 
   protected override attack({ toHero, distance }: Sight, deltaMs: number): void {
@@ -94,6 +137,7 @@ export class Lake extends Boss<Move> {
       case 'slap':
         arena.swing(this, { aim: this.aim, ...SLAP, damage: 1, knockback: 300 }, this.struck);
         break;
+      case 'shatter':
       case 'crack':
         if (!this.struck.has(hero) && this.cracks.some((angle) => onCrack(hero.x - this.x, hero.y - this.y, angle, CRACK.length, CRACK.width))) {
           this.struck.add(hero);
@@ -124,6 +168,9 @@ export class Lake extends Boss<Move> {
       this.cracksAgain = false;
       this.aim += Math.PI / this.cracks.length;
       this.enter('windup', 650);
+    } else if (this.doing === 'shatter' && this.shatters > 0) {
+      this.shatters--;
+      this.enter('windup', SHATTER.windupMs);
     }
   }
 
@@ -175,6 +222,7 @@ export class Lake extends Boss<Move> {
 
   protected onStage(): void {
     this.cracksAgain = false;
+    this.shatters = 0;
     this.start('sink');
     this.arena.sfx('deep');
   }
@@ -184,7 +232,8 @@ export class Lake extends Boss<Move> {
   protected warn(g: Phaser.GameObjects.Graphics, progress: number): void {
     if (this.doing === 'slap') warnCone(g, this, this.aim, SLAP.reach + 4, SLAP.arc, progress);
     if (this.doing === 'pull') warnCircle(g, this, BURST.radius, progress);
-    if (this.doing === 'crack') {
+    if (this.doing === 'freeze') this.drawFrost(g, WARNING, 0.06 + 0.2 * progress);
+    if (this.doing === 'crack' || this.doing === 'shatter') {
       const long = CRACK.length * Math.min(1, progress * 1.6);
       g.lineStyle(CRACK.width * 2, 0xf0b541, 0.1 + 0.2 * progress);
       for (const angle of crackAngles(this.aim, 6 + this.stage)) {
@@ -210,7 +259,8 @@ export class Lake extends Boss<Move> {
       g.strokeCircle(x, y, HOLE.radius);
     }
     if (this.mood !== 'attack') return;
-    if (this.doing === 'crack') this.drawSpikes(g);
+    if (this.doing === 'freeze') this.drawFrost(g, ICE, 0.75 * (1 - this.progress));
+    if (this.doing === 'crack' || this.doing === 'shatter') this.drawSpikes(g);
     if (this.doing === 'pull') {
       warnCircle(g, this, BURST.radius, this.progress);
       g.lineStyle(2, 0x5f7fae, 0.7);
@@ -226,6 +276,19 @@ export class Lake extends Boss<Move> {
       if (this.doing === 'sink' && !this.surfacing) return;
       g.fillStyle(WATER, 0.9);
       g.fillEllipse(this.x, this.y + 6, 36 * size, 20 * size);
+    }
+  }
+
+  /** The whole room, with the warm places on top. */
+  private drawFrost(g: Phaser.GameObjects.Graphics, colour: number, alpha: number): void {
+    const { pond } = this;
+    g.fillStyle(colour, alpha);
+    g.fillRect(pond.x, pond.y, pond.w, pond.h);
+    for (const { x, y } of this.thaws) {
+      g.fillStyle(0x17344a, 0.75);
+      g.fillCircle(x, y, THAW.radius);
+      g.lineStyle(3, 0xbff4ee, 0.95);
+      g.strokeCircle(x, y, THAW.radius);
     }
   }
 

@@ -3,6 +3,7 @@ import type * as Phaser from 'phaser';
 import type { Actor } from '../entities/actor';
 import type { Fighter } from '../entities/fighter';
 import { drawStone } from '../entities/stone';
+import { GROWTH } from '../logic/upgrades';
 import type { SoundName } from '../sound';
 
 /** What they need from the scene. */
@@ -17,12 +18,11 @@ export interface Host {
   sparks(x: number, y: number, count: number): void;
 }
 
-const STONE = { waitMs: 300, standsMs: 800, radius: 27, damage: 2 };
-const HYMN_MS = 30_000;
+const STONE = { waitMs: 300, standsMs: 800 };
 /** Safe for this long after the hymn takes a hit. */
 const HYMN_SAFE_MS = 500;
-const SHADOW = { everyMs: 2000, waitMs: 420, fadeMs: 180, radius: 28, damage: 2 };
-const COAL = { hits: 4, ticks: 3, everyMs: 500 };
+const SHADOW = { waitMs: 420, fadeMs: 180, radius: 28 };
+const COAL = { ticks: 3, everyMs: 500 };
 const COAT = { radius: 90, ms: 2000 };
 
 interface Stone { x: number; y: number; upAt: number; up: boolean }
@@ -45,8 +45,9 @@ export class Keepsakes {
 
   rolled(): void {
     const { now, hero } = this.host;
-    if (!hero.has('shadow') || now < this.nextShadowAt) return;
-    this.nextShadowAt = now + SHADOW.everyMs;
+    const shadow = hero.grown('shadow');
+    if (!shadow || now < this.nextShadowAt) return;
+    this.nextShadowAt = now + shadow.everyMs;
     this.shadows.push({ x: hero.x, y: hero.y, strikeAt: now + SHADOW.waitMs, struck: false, left: Math.cos(hero.aim) < 0 });
   }
 
@@ -57,7 +58,8 @@ export class Keepsakes {
   /** The hero's own blow landed on something and did not kill it. */
   landed(target: Actor): void {
     const { now, hero } = this.host;
-    if (!hero.has('coal') || ++this.hits % COAL.hits !== 0) return;
+    const coal = hero.grown('coal');
+    if (!coal || ++this.hits % coal.hits !== 0) return;
     this.burning.set(target, { ticks: COAL.ticks, nextAt: now + COAL.everyMs });
     this.host.sfx('flame');
   }
@@ -65,24 +67,26 @@ export class Keepsakes {
   /** True if the hymn took the blow instead of the hero. */
   shields(): boolean {
     const { now, hero } = this.host;
-    if (!hero.has('hymn') || now < this.hymnAt) return false;
-    this.hymnAt = now + HYMN_MS;
+    const hymn = hero.grown('hymn');
+    if (!hymn || now < this.hymnAt) return false;
+    this.hymnAt = now + hymn;
     hero.safeUntil = now + HYMN_SAFE_MS;
     this.host.sfx('clang');
     return true;
   }
 
-  /** True if the coat keeps the hero alive through a killing blow. Works once. */
-  saves(): boolean {
+  /** The hearts the coat leaves the hero after a killing blow, or 0. Works once. */
+  saves(): number {
     const { now, hero } = this.host;
-    if (!hero.has('coat') || this.coatUsed) return false;
+    const hearts = hero.grown('coat');
+    if (!hearts || this.coatUsed) return 0;
     this.coatUsed = true;
     this.frost = { x: hero.x, y: hero.y, at: now };
     for (const target of this.host.targets()) {
       if (Math.hypot(target.x - hero.x, target.y - hero.y) < COAT.radius) target.daze(COAT.ms);
     }
     this.host.sfx('crack');
-    return true;
+    return hearts;
   }
 
   // --- Every frame ----------------------------------------------------------
@@ -94,7 +98,8 @@ export class Keepsakes {
       if (stone.up || now < stone.upAt) continue;
       stone.up = true;
       host.sfx('dig');
-      this.around(stone, STONE.radius, STONE.damage, 170);
+      const { radius, damage } = host.hero.grown('pencil') ?? GROWTH.pencil[0];
+      this.around(stone, radius, damage, 170);
     }
     this.stones = this.stones.filter(({ upAt }) => now < upAt + STONE.standsMs);
 
@@ -102,7 +107,7 @@ export class Keepsakes {
       if (shadow.struck || now < shadow.strikeAt) continue;
       shadow.struck = true;
       host.sfx('swing');
-      this.around(shadow, SHADOW.radius, SHADOW.damage, 130);
+      this.around(shadow, SHADOW.radius, (host.hero.grown('shadow') ?? GROWTH.shadow[0]).damage, 130);
     }
     this.shadows = this.shadows.filter(({ strikeAt }) => now < strikeAt + SHADOW.fadeMs);
 
@@ -113,7 +118,7 @@ export class Keepsakes {
         burn.ticks--;
         burn.nextAt = now + COAL.everyMs;
         host.sparks(target.x, target.y, 3);
-        host.hurt(target, 1, 0, 0, true);
+        host.hurt(target, (host.hero.grown('coal') ?? GROWTH.coal[0]).damage, 0, 0, true);
       }
     }
     if (this.hymnAt > 0 && now >= this.hymnAt) {

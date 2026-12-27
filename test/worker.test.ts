@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { getPlatformProxy } from 'wrangler';
-import { AT_REST, cleanName } from '../src/logic/shared';
+import { AT_REST, cleanName, WALKED_AWAY } from '../src/logic/shared';
 import worker from '../worker/index';
 
 // A real local D1 database, kept in memory.
@@ -66,9 +66,15 @@ describe('runs', () => {
     expect((await post(run({ floor: 2, kills: 2, upgrades: ['second', 'pin', 'pencil', 'hymn'] }))).status).toBeLessThan(300);
   });
 
+  it('counts a run the player walked away from, ghost included', async () => {
+    expect((await post(run({ killer: WALKED_AWAY }))).status).toBe(201);
+    expect(await get('/api/ghosts?mode=grave&floor=2')).toHaveLength(1);
+    expect((await get('/api/leaderboard')).top).toHaveLength(1);
+  });
+
   it('refuses runs that could not have happened', async () => {
     const bad = [
-      run({ kills: 500 }), run({ floor: 50, seconds: 5 }), run({ kills: 60, seconds: 1 }), run({ floor: 1.5 }), run({ floor: -1 }),
+      run({ kills: 900 }), run({ floor: 50, seconds: 5 }), run({ kills: 60, seconds: 1 }), run({ floor: 1.5 }), run({ floor: -1 }),
       run({ arms: { id: 'spear', level: 9 } }), run({ arms: { id: 'gun', level: 0 } }), run({ habits: { ...habits, dodge: 7 } }),
       run({ mode: 'easy' }), run({ upgrades: undefined }), run({ upgrades: ['laser'] }), run({ upgrades: Array(4).fill('second') }), run({ kills: 1, upgrades: ['second', 'pin'] }),
       run({ floor: 1, upgrades: ['pencil', 'hymn'] }),

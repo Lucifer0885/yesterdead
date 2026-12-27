@@ -9,6 +9,8 @@ export const KILLS_FOR_GHOST = 5;
 export const NAME_LENGTH = 16;
 /** Stands in for the killer when a run ends with the story. Such a run leaves no ghost. */
 export const AT_REST = 'nobody';
+/** Stands in for the killer when the player walked away from a run. It counts like any other, and leaves a ghost. */
+export const WALKED_AWAY = 'walking away';
 
 export interface RunReport {
   /** Made by the game, so a repeated send is only counted once. */
@@ -100,8 +102,8 @@ export function readRun(value: unknown): RunReport | null {
   if (typeof killer !== 'string' || !/^[a-z ]{1,20}$/.test(killer)) return null;
   if (!isCount(floor, 1, 999) || !isCount(kills, 0, 99_999) || !inRange(seconds, 0, 1e6)) return null;
   const run = { id, mode, player, name: cleanName(value.name), floor, kills, killer, killerGhost, arms, upgrades, habits, seconds } as RunReport;
-  // A floor holds at most about 100 enemies, and nobody kills four a second for long.
-  if (run.kills > run.floor * 100 || run.kills > 10 + run.seconds * 4 || run.seconds < (run.floor - 1) * 2) return null;
+  // The deepest floors hold about 200 enemies, and nobody kills four a second for long.
+  if (run.kills > run.floor * 200 || run.kills > 10 + run.seconds * 4 || run.seconds < (run.floor - 1) * 2) return null;
   if (run.mode === 'grave') {
     // From nothing, each upgrade takes a level, and each level more than one kill's worth, ghosts aside.
     // Keepsakes come on top, at most one a floor.

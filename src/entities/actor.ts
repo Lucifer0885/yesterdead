@@ -37,6 +37,8 @@ export interface Arena {
   /** Game time in ms. It stops during pauses and hit-stop. */
   readonly now: number;
   readonly grid: Grid;
+  /** How deep this is. Enemies go by it. */
+  readonly floor: number;
   readonly hero: Fighter;
   /** Steps from each tile to the hero. */
   readonly pathToHero: Int16Array;

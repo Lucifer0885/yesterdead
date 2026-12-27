@@ -10,18 +10,18 @@ import { hud } from '../hud';
 import { type Mark, minimap } from '../minimap';
 import { setKnown, showUpgrades } from '../upgrades-view';
 import { centre, doorways, type Dungeon, generateDungeon, type Room } from '../logic/dungeon';
-import { bossHp, BOSSES, type FoeKind, fillRoom, statsOf } from '../logic/foes';
+import { BOSSES, crowd, type FoeKind, fillRoom, HEAVY_LAP, lapOf, statsOf } from '../logic/foes';
 import type { GhostRecord } from '../logic/graveyard';
 import { type Mode, MODE_NAMES } from '../logic/modes';
 import type { Armory } from '../logic/progress';
-import { AT_REST, KILLS_FOR_GHOST, type SharedGhost } from '../logic/shared';
+import { AT_REST, KILLS_FOR_GHOST, type SharedGhost, WALKED_AWAY } from '../logic/shared';
 import { Explored } from '../logic/explored';
 import { distanceField, type Grid, lineOfSight, type Point } from '../logic/grid';
 import { HabitRecorder } from '../logic/habits';
 import { inSwing } from '../logic/hit';
 import type { Intent } from '../logic/intent';
 import { Rng } from '../logic/rng';
-import { describe, gain, ghostKnows, type Growth, inSentence, kindOf, listUpgrades, offer, openUpgrades, timesTaken, UPGRADES, type UpgradeId, GHOST_XP, xpFor } from '../logic/upgrades';
+import { describe, gain, ghostKnows, type Growth, inSentence, kindOf, listUpgrades, mostOf, offer, openUpgrades, timesTaken, UPGRADES, type UpgradeId, GHOST_XP, xpFor } from '../logic/upgrades';
 import { fetchGhosts, newId, sendRun, takeGhosts } from '../online';
 import { enterPlace, muffleMusic, play, setMood, type SoundName, toggleMute, unlockSound } from '../sound';
 import { whenStoryChanges } from '../save-view';
@@ -88,7 +88,7 @@ const XP_NOTES = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24];
 
 const MAX_HP = 6;
 const HEART_CHANCE = 0.16;
-/** One room in this many has nobody in it, only a heart to come back for. */
+/** One room in this many has nobody in it, only a heart to come back for. Fewer each time the days start over. */
 const QUIET_ROOMS = 4;
 const USE_RANGE = 20;
 /** A press slightly too early still counts for this long. */
@@ -114,8 +114,6 @@ const STUN_MS = 1000;
 const PIN_RANGE = 20;
 /** New flames are seen before they are felt. */
 const KINDLE_MS = 300;
-/** What beating a boss gives back. The last one heals fully. */
-const BOSS_HEARTS = 3;
 /** The hero must be this far into a boss's room before it closes. */
 const DOORSTEP = 22;
 /** Shorter than on arrival, because the fight has started. */
@@ -295,6 +293,10 @@ export class DungeonScene extends Phaser.Scene implements Arena {
       const victims = owner.victims > 0 ? ` Victims: ${owner.victims}.` : '';
       return `${displayName} is on this floor, holding a ${held}.${knows}${victims}`;
     });
+    const lap = lapOf(this.run.floor);
+    if (lap > 0 && lapOf(this.run.floor - 1) < lap) {
+      lines.unshift(`The days start over. There are more of the dead now, they are stronger, and ${lap <= HEAVY_LAP ? 'the bosses have learned something new' : 'the bosses rest less'}.${lap === HEAVY_LAP ? ' From here on, every blow takes one heart more.' : ''}`);
+    }
     if (this.pickups.some(({ item }) => isNote(item))) lines.push('There is a note somewhere on this floor.');
     // Sent even when empty, so a message from the last floor does not linger.
     this.announce(lines.join('\n'));
@@ -375,14 +377,13 @@ export class DungeonScene extends Phaser.Scene implements Arena {
     for (const stranger of this.strangers) place(stranger, stranger);
     // Whatever the ghosts left over. Some of it is quiet.
     const quiet = new Set<Room>();
-    for (let left = Math.floor(others.length / QUIET_ROOMS); left > 0 && choices.length > 1; left--) {
+    for (let left = Math.floor(others.length / (QUIET_ROOMS + 2 * lapOf(this.run.floor))); left > 0 && choices.length > 1; left--) {
       const room = choices.splice(rng.int(0, choices.length - 1), 1)[0];
       quiet.add(room);
       this.drop('heart', this.toWorld(centre(room)));
     }
     for (const room of choices) {
-      const count = Math.min(7, rng.int(2, 3) + Math.floor(this.run.floor / 2));
-      for (const kind of fillRoom(this.theme.id, count, rng)) {
+      for (const kind of fillRoom(this.theme.id, crowd(this.run.floor, room.w * room.h, rng), rng)) {
         const spot = this.spotIn(room, rng);
         this.foes.push(createFoe(this, spot.x, spot.y, kind, this.theme.id));
       }
@@ -439,7 +440,6 @@ export class DungeonScene extends Phaser.Scene implements Arena {
     const at = this.toWorld(centre(room));
     const boss = createFoe(this, at.x, at.y, kind, this.theme.id);
     if (!(boss instanceof Boss)) throw new Error(`${kind} is not a boss`);
-    boss.hp = boss.maxHp = bossHp(kind, Math.floor((this.run.floor - 1) / THEMES.length));
     this.boss = boss;
     this.foes.push(boss);
     this.lock = this.add.image(at.x, at.y, `lock-${this.theme.id}`).setDepth(-7);
@@ -521,14 +521,16 @@ export class DungeonScene extends Phaser.Scene implements Arena {
     }
     const last = this.theme.id === ENDING_PLACE;
     const { leaves } = BOSSES[this.theme.id];
-    const left = !this.run.upgrades.includes(leaves);
-    if (left) this.drop({ keepsake: leaves }, { x: this.stairs.x + 25, y: this.stairs.y });
-    // With nothing new to leave, it heals fully instead.
-    this.hero.hp = last || !left ? this.hero.maxHp : Math.min(this.hero.maxHp, this.hero.hp + BOSS_HEARTS);
+    const beside = { x: this.stairs.x + 25, y: this.stairs.y };
+    const left = timesTaken(this.run.upgrades, leaves) < mostOf(leaves, this.run.mode);
+    if (left) this.drop({ keepsake: leaves }, beside);
+    // Once its keepsake cannot get any better, it leaves enough for a whole level.
+    else this.shards.drop(xpFor(this.run.growth.level), beside);
+    this.hero.hp = this.hero.maxHp;
     play('level');
     this.bringWren();
     const { beaten, open } = bossWordsFor(this.theme.id);
-    const way = left ? `${open} Something was left beside them.` : open;
+    const way = `${open} ${left ? 'Something was left beside them.' : 'It left enough XP for a whole level.'}`;
     this.announce((this.isStory ? [beaten, way, ...(last ? [this.wren ? WREN_COMES : NOBODY_COMES] : [])] : [way]).join('\n'));
   }
 
@@ -597,8 +599,10 @@ export class DungeonScene extends Phaser.Scene implements Arena {
       this.attackWantedUntil = this.now + BUFFER_MS;
     });
     this.game.events.on(Phaser.Core.Events.BLUR, this.pause, this);
+    addEventListener('pagehide', this.pageGone);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.game.events.off(Phaser.Core.Events.BLUR, this.pause, this);
+      removeEventListener('pagehide', this.pageGone);
       this.scale.off(Phaser.Scale.Events.RESIZE, this.fitCamera, this);
     });
   }
@@ -697,12 +701,43 @@ export class DungeonScene extends Phaser.Scene implements Arena {
       title: 'Paused',
       lines: [
         this.isStory
-          ? 'Story. If you leave, you lose this run but keep your level, XP, upgrades, keepsakes and weapons.'
-          : 'Fresh Grave. If you leave, this run is gone.',
+          ? 'Story. If you leave, your ghost stays on this floor and holds your XP towards the next level. You keep everything else.'
+          : 'Fresh Grave. If you leave, this run goes on the leaderboard and your ghost stays on this floor.',
       ],
       controls: true, name: true, button: 'Continue', onPress: () => this.resumePlay(),
-      other: { button: 'Leave this run', onPress: () => this.scene.restart({ id: undefined }), deliberate: true },
+      other: { button: 'Leave this run', onPress: () => this.walkAway(), deliberate: true },
     });
+  }
+
+  /** Leaving counts like dying: the run is sent off, and the ghost stays behind. */
+  private walkAway(): void {
+    if (this.run.kills === 0) {
+      // Nothing happened, so there is nothing to tell.
+      this.scene.restart({ id: undefined });
+      return;
+    }
+    this.over = true;
+    const { floor, kills } = this.run;
+    const legacy = this.leaveGhost(null);
+    this.finishRun(WALKED_AWAY, null, {
+      title: 'You left',
+      lines: [`You got to floor ${floor} with ${kills === 1 ? '1 kill' : `${kills} kills`}.`, legacy, ...this.keeps],
+      button: 'Start again',
+    });
+  }
+
+  /** The page is closing or reloading in the middle of a run. There is no time to show anything. */
+  private readonly pageGone = (): void => {
+    if (this.backdrop || this.over || this.run.kills === 0) return;
+    this.over = this.stopped = true;
+    this.leaveGhost(null);
+    void this.send(WALKED_AWAY, null);
+    // The browser may bring the page back as it was, but that run is over.
+    addEventListener('pageshow', () => location.reload(), { once: true });
+  };
+
+  private get keeps(): string[] {
+    return this.isStory ? [`You are level ${this.run.growth.level} and keep all you have learned.`] : [];
   }
 
   // --- Every frame --------------------------------------------------------
@@ -967,7 +1002,8 @@ export class DungeonScene extends Phaser.Scene implements Arena {
   }
 
   private offerKeepsake(pickup: Pickup, item: Keepsake, at: { x: number; y: number }) {
-    return { at, prompt: `E: take ${inSentence(item.keepsake)}`, use: () => this.takeKeepsake(pickup, item) };
+    const level = timesTaken(this.run.upgrades, item.keepsake) + 1;
+    return { at, prompt: `E: take ${inSentence(item.keepsake)}${level > 1 ? `, level ${level}` : ''}`, use: () => this.takeKeepsake(pickup, item) };
   }
 
   private takeKeepsake(pickup: Pickup, { keepsake }: Keepsake): void {
@@ -977,11 +1013,11 @@ export class DungeonScene extends Phaser.Scene implements Arena {
     hero.upgrades = run.upgrades;
     this.keepProgress();
     play('level');
-    const { name, text } = UPGRADES[keepsake];
+    const level = timesTaken(run.upgrades, keepsake);
     this.halt({
       story: true,
-      title: name,
-      lines: [...(this.isStory ? [bossWordsFor(this.theme.id).keepsake] : []), text],
+      title: level > 1 ? `${UPGRADES[keepsake].name}, level ${level}` : UPGRADES[keepsake].name,
+      lines: [...(this.isStory && level === 1 ? [bossWordsFor(this.theme.id).keepsake] : []), describe(keepsake, level)],
       button: 'Keep it',
       onPress: () => this.resumePlay(),
     });
@@ -1026,6 +1062,10 @@ export class DungeonScene extends Phaser.Scene implements Arena {
   private get picks(): number {
     const { growth, upgrades, mode } = this.run;
     return openUpgrades(upgrades, this.hero.arms.id, mode).length > 0 ? growth.picks : 0;
+  }
+
+  get floor(): number {
+    return this.run.floor;
   }
 
   private get isStory(): boolean {
@@ -1252,9 +1292,11 @@ export class DungeonScene extends Phaser.Scene implements Arena {
     }
     // Shields and lids do not stop a fire that is already burning.
     const through = target instanceof Foe && by !== 'burn' ? target.absorb(amount, angle) : amount;
-    target.hp -= through;
-    if (target === this.hero && !target.alive && this.keepsakes.saves()) {
-      target.hp = 1;
+    const heavier = target === this.hero && attacker instanceof Foe && lapOf(this.run.floor) >= HEAVY_LAP ? 1 : 0;
+    target.hp -= through + heavier;
+    const saved = target === this.hero && !target.alive ? this.keepsakes.saves() : 0;
+    if (saved > 0) {
+      target.hp = saved;
       this.announce(`${UPGRADES.coat.name} took that one.`);
     }
     target.push(angle, through < amount ? knockback * 0.4 : knockback);
@@ -1335,8 +1377,8 @@ export class DungeonScene extends Phaser.Scene implements Arena {
     this.announce(`${ghost.displayName} is at rest. It left a ${armsName(arms).toLowerCase()}.${xp > 0 ? ` It dropped your ${xp} XP.` : ''}`);
   }
 
-  /** Decides what this death leaves behind, and says so. */
-  private leaveGhost(killer: Actor): string {
+  /** Decides what the end of a run leaves behind, and says so. No killer when the player walked away. */
+  private leaveGhost(killer: Actor | null): string {
     const { floor, kills, habits, upgrades, growth } = this.run;
     const graveyard = graveyards[this.run.mode];
     const held = graveyard.ghostOn(floor);
@@ -1357,7 +1399,7 @@ export class DungeonScene extends Phaser.Scene implements Arena {
     if (kills < KILLS_FOR_GHOST) return `Get at least ${KILLS_FOR_GHOST} kills to leave a ghost.`;
     const { arms } = this.hero;
     graveyard.bury(floor, {
-      arms, kills, upgrades, xp, habits: habits.summary(), killer: killer.displayName.toLowerCase(), diedAt: Date.now(),
+      arms, kills, upgrades, xp, habits: habits.summary(), killer: killer?.displayName.toLowerCase() ?? WALKED_AWAY, diedAt: Date.now(),
     });
     giveXp();
     const knows = ghostKnows(upgrades, arms.id);
@@ -1380,7 +1422,7 @@ export class DungeonScene extends Phaser.Scene implements Arena {
         kills === 1 ? 'You took 1 down with you.' : `You took ${kills} down with you.`,
         ...(killer instanceof Foe && statsOf(killer.kind).hint ? [statsOf(killer.kind).hint as string] : []),
         legacy,
-        ...(this.isStory ? [`You are level ${this.run.growth.level} and keep all you have learned.`] : []),
+        ...this.keeps,
       ],
       button: 'Try again',
     };
@@ -1388,14 +1430,19 @@ export class DungeonScene extends Phaser.Scene implements Arena {
     this.finishRun(killer instanceof Ghost ? 'ghost' : killer.displayName.toLowerCase(), killerGhost, panel, 700);
   }
 
+  private send(killer: string, killerGhost: string | null): ReturnType<typeof sendRun> {
+    const { id, mode, floor, kills, habits, seconds, upgrades } = this.run;
+    return sendRun({
+      id, mode, floor, kills, killer, killerGhost, arms: this.hero.arms, upgrades, habits: habits.summary(), seconds: seconds + this.now / 1000,
+    });
+  }
+
   /** Sends the run off and shows how it ended. */
   private finishRun(
     killer: string, killerGhost: string | null, panel: { title: string; lines: string[]; button: string; story?: boolean }, delayMs = 0,
   ): void {
-    const { id, mode, floor, kills, habits, seconds, upgrades } = this.run;
-    const sent = sendRun({
-      id, mode, floor, kills, killer, killerGhost, arms: this.hero.arms, upgrades, habits: habits.summary(), seconds: seconds + this.now / 1000,
-    });
+    const { id, mode } = this.run;
+    const sent = this.send(killer, killerGhost);
     fetchFirstFloors();
     const show = () => {
       this.halt({
